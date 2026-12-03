@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { aboutServer, escapeHtml, renderEvent } from '../telegram/format';
+import { aboutServer, escapeHtml, renderEvent, renderRichEvent } from '../telegram/format';
 import { TelegramStateStore } from '../telegram/state.store';
 import { Answer } from './answer';
 import { CalendarReports } from './calendar-reports';
@@ -91,6 +91,7 @@ export class EstateAnswers {
       // figures began to differ within a day of existing; there is now
       // nothing that can differ.
       text: renderEvent(this.named ? aboutServer(event, estate.name) : event),
+      rich: renderRichEvent(this.named ? aboutServer(event, estate.name) : event),
       // The jobs that are not well are exactly the ones somebody reading this
       // is about to ask about, so the summary offers them rather than making
       // them be typed back in.

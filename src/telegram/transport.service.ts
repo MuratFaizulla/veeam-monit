@@ -81,6 +81,8 @@ interface QueuedMessage {
   markup?: TelegramMarkup;
   /** The message this one answers, shown as a reply. */
   replyTo?: number;
+  /** The same message as a rich message's HTML, sent in its place where Telegram takes it. */
+  rich?: string;
   attempts: number;
   resolve: (value: number) => void;
   reject: (error: Error) => void;
@@ -227,8 +229,41 @@ export class TelegramTransportService implements OnModuleDestroy {
     text: string,
     markup?: TelegramMarkup,
     replyTo?: number,
+    rich?: string,
   ): Promise<number> {
-    return this.enqueue(destination, text, undefined, markup, replyTo);
+    return this.enqueue(destination, text, undefined, markup, replyTo, rich);
+  }
+
+  /**
+   * Sends a message at once, outside the queue — an answer for one person,
+   * which Telegram takes only within seconds of the press. As a rich message
+   * where `rich` is given and taken, else as `text`.
+   */
+  sendNow<T = { message_id: number }>(
+    params: Record<string, unknown>,
+    text: string,
+    rich?: string,
+  ): Promise<TelegramCall<T>> {
+    return this.said<T>(params, text, rich);
+  }
+
+  /**
+   * One message said: as a rich message (Bot API 10.1) where there is one to
+   * say and rich messages are on, and as `text` with the same `params` when
+   * Telegram refuses it — an older Bot API server, or HTML it would not take.
+   * Only a refusal falls back: a call that went unanswered is the caller's to
+   * try again, and trying it as text at once would say it twice.
+   */
+  private async said<T>(params: Record<string, unknown>, text: string, rich?: string): Promise<TelegramCall<T>> {
+    if (rich !== undefined && this.config.richMessages) {
+      const sent = await this.ask<T>('sendRichMessage', {
+        ...params,
+        rich_message: { html: rich, skip_entity_detection: true },
+      });
+      if (sent.outcome !== 'refused') return sent;
+      this.logger.warn(`A rich message was refused and said as text instead: ${sent.error.message}`);
+    }
+    return this.ask<T>('sendMessage', { ...params, text, parse_mode: 'HTML', disable_web_page_preview: true });
   }
 
   /**
@@ -251,6 +286,7 @@ export class TelegramTransportService implements OnModuleDestroy {
     document: TelegramFile | undefined,
     markup: TelegramMarkup | undefined,
     replyTo: number | undefined,
+    rich?: string,
   ): Promise<number> {
     return new Promise<number>((resolve, reject) => {
       if (!this.enabled) {
@@ -264,7 +300,7 @@ export class TelegramTransportService implements OnModuleDestroy {
         queue.items.shift()?.reject(new Error('Telegram queue overflow'));
         this.dropped += 1;
       }
-      queue.items.push({ destination, text, document, markup, replyTo, attempts: 0, resolve, reject });
+      queue.items.push({ destination, text, document, markup, replyTo, rich, attempts: 0, resolve, reject });
       void this.drain(destination.chatId);
     });
   }
@@ -313,7 +349,6 @@ export class TelegramTransportService implements OnModuleDestroy {
         const common = {
           chat_id: item.destination.chatId,
           message_thread_id: item.destination.threadId,
-          parse_mode: 'HTML',
           reply_markup: item.markup,
           // Sent anyway if the message it answers is gone by then.
           reply_parameters:
@@ -322,8 +357,8 @@ export class TelegramTransportService implements OnModuleDestroy {
               : { message_id: item.replyTo, allow_sending_without_reply: true },
         };
         const sent = item.document
-          ? await this.ask<{ message_id: number }>('sendDocument', { ...common, caption: item.text, document: item.document })
-          : await this.ask<{ message_id: number }>('sendMessage', { ...common, text: item.text, disable_web_page_preview: true });
+          ? await this.ask<{ message_id: number }>('sendDocument', { ...common, parse_mode: 'HTML', caption: item.text, document: item.document })
+          : await this.said<{ message_id: number }>(common, item.text, item.rich);
         if (sent.outcome === 'done') {
           queue.items.shift();
           queue.nextAt = Date.now() + this.config.sendIntervalMs;

@@ -85,6 +85,20 @@ Every server is read, whichever the report is about: the others for whose each o
 
 A VM stands by its own result in the job's newest run, then by its newest point: a point older than that run, or than the last start the schedule asked for at least twelve hours before, is late. An old chain is one no enabled job on any server writes: a chain another server writes, imported here under the same name and with the same newest point, is that server's and is left out; so is one that grew in the last 14 days under an old name, and a switched-off job's chain that grew after its last run, which another server carries on. A server on REST API 1.1 does not list a backup's files; an old chain's size is read from another server that sees the same share, and is left unknown where none does.
 
+While a report triggered by a button is made — «📄 Отчёт PDF» under a job card, «🗂 Точки» and «🔄 Обновить» under a job's points — that button is disabled and says «⏳ Готовлю…» (preparing), so a second press cannot ask for it again; it comes back once the file is sent, or once making it failed. A restart in between leaves it disabled: «🔄 Обновить» on the card, or `/job`, gives a fresh one.
+
+## The summary as a rich message
+
+`/digest`, «📊 Сводка» and the daily summary are sent as a rich message (Bot API 10.1): a heading, the figures in a table, and the jobs that are not well in a second table, each with the day it last ran. The jobs Veeam has no next run for are in a block folded under «Следующего запуска нет — N» (no next run), opened with a tap. When every job is fine, a line says so. At most 200 jobs are listed, and the rest are counted.
+
+Where Telegram refuses a rich message — a Bot API server older than 10.1 — the summary is sent as plain text, as before; the log says why. `TELEGRAM_RICH_MESSAGES=false` always sends the plain one. Alerts and the live topics stay plain text.
+
+## Answers for one
+
+A button pressed in General is answered so that only whoever pressed it sees the answer: a job's card, the summary, the status, «⏳ Уже запрошено» (already asked). The rest of the group sees nothing, and `/clear` has nothing to remove. Telegram shows such a message to that person alone and may drop it after a while, or when the app restarts; pressing the button again brings it back.
+
+Said to everybody, as before: every report and the «⏳ Готовлю …» message before it, since the team reads a report; an answer that changes the menu under the input field, since the keyboard is the chat's; a typed command; and any answer Telegram would not take for one person — it is sent to everybody instead. `TELEGRAM_EPHEMERAL_ANSWERS=false` says every answer to everybody.
+
 ## The menu under the input field
 
 The keys are labelled in Russian; the English meaning is in brackets.

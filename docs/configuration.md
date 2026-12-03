@@ -29,6 +29,8 @@ Every setting is made in `.env`; the full list with comments is in [.env.example
 | `TELEGRAM_ROUTING_MODE` | `single` | `single`, `severity`, `kind` or `job`; see [telegram.md](telegram.md). |
 | `TELEGRAM_ROUTES_FILE` | — | File with explicit routing rules. |
 | `TELEGRAM_CREATE_TOPICS` | `true` | Create the topics that are missing. |
+| `TELEGRAM_EPHEMERAL_ANSWERS` | `true` | Answer a pressed button so only whoever pressed it sees the answer: a job's card, the summary, the status. Reports and the menu are said to everybody. See [Commands](commands.md#answers-for-one). `false` says every answer to everybody, as before. |
+| `TELEGRAM_RICH_MESSAGES` | `true` | Send the summary, `/digest` and the daily one, as a rich message: a heading, a table of the figures and a table of the jobs not well, the ones with no next run folded away. Where Telegram refuses one, the plain summary is sent instead. See [Commands](commands.md#the-summary-as-a-rich-message). `false` sends the plain summary, as before. |
 | `TELEGRAM_TIMEZONE` | the server's time zone | IANA zone for the times in messages. In Docker it defaults to `Asia/Qyzylorda`. |
 
 ## Intervals and thresholds

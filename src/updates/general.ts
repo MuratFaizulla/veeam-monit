@@ -64,7 +64,7 @@ export class TelegramGeneral {
       const answering = isSelective(reply.markup) ? replyTo : undefined;
       const messageId = reply.document
         ? await this.transport.sendDocument(destination, reply.document, truncate(text, CAPTION_LENGTH), reply.markup, answering)
-        : await this.transport.sendMessage(destination, truncate(text), reply.markup, answering);
+        : await this.transport.sendMessage(destination, truncate(text), reply.markup, answering, reply.rich);
       // Every answer, the ones carrying the menu too: /clear ends by putting
       // the menu back, so taking an old one away no longer takes the keyboard.
       this.store.answerLog.remember(destination.chatId, messageId, destination.threadId);

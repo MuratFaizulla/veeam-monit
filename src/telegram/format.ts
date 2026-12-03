@@ -52,6 +52,26 @@ export const renderEvent = (event: NotificationEvent): string => {
 };
 
 /**
+ * The event as a rich message's HTML, for one that has a rich form
+ * (`richBody`); undefined for any other. The title a heading, the fields a
+ * table of two columns, its lines paragraphs, and the rich body under them.
+ */
+export const renderRichEvent = (event: NotificationEvent): string | undefined => {
+  if (event.richBody === undefined) return undefined;
+  const rows = (event.lines ? [] : event.fields ?? [])
+    .filter(([, value]) => value !== null && value !== undefined && value !== '')
+    .map(([label, value]) => `<tr><td>${escapeHtml(label)}</td><td align="right"><b>${escapeHtml(value)}</b></td></tr>`);
+  return [
+    `<h3>${SEVERITY_ICON[event.severity]} ${escapeHtml(event.title)}</h3>`,
+    ...(event.lines ?? []).map((line) => (line ? `<p>${line}</p>` : '')),
+    ...(rows.length ? [`<table bordered striped compact>${rows.join('')}</table>`] : []),
+    event.richBody,
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
+
+/**
  * Cuts an over-long message at the last newline that still fits, so a trimmed
  * message never ends inside an HTML tag Telegram would then refuse to parse.
  */

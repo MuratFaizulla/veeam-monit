@@ -329,6 +329,8 @@ test('with nothing set, every setting has the default it has always had', () => 
       repositoryFreePercent: 10,
       configBackupDays: 2,
       digestHour: -1,
+      ephemeralAnswers: true,
+      richMessages: true,
       live: true,
       liveOrphans: false,
       liveTopics: {

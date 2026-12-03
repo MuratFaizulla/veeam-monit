@@ -128,6 +128,7 @@ export class TelegramTopicsService {
     topic: string | null,
     text: string,
     fixedThread = 0,
+    rich?: string,
   ): Promise<{ messageId: number; threadId?: number }> {
     const destination =
       fixedThread > 0 && chat.is_forum
@@ -135,7 +136,7 @@ export class TelegramTopicsService {
         : await this.destination(chat, topic);
 
     try {
-      return { messageId: await this.transport.sendMessage(destination, text), threadId: destination.threadId };
+      return { messageId: await this.transport.sendMessage(destination, text, undefined, undefined, rich), threadId: destination.threadId };
     } catch (error) {
       if (outcomeOf(error) !== 'gone') throw error;
       const name = destination.topic ? topicName(destination.topic) : undefined;
@@ -144,7 +145,7 @@ export class TelegramTopicsService {
       }
       const retry = await this.destination(chat, topic);
       const landed = retry.threadId === destination.threadId ? { chatId: destination.chatId } : retry;
-      return { messageId: await this.transport.sendMessage(landed, text), threadId: landed.threadId };
+      return { messageId: await this.transport.sendMessage(landed, text, undefined, undefined, rich), threadId: landed.threadId };
     }
   }
 

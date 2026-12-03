@@ -86,6 +86,16 @@ export interface AppConfig {
     configBackupDays: number;
     /** Local hour for the daily digest, or -1 to disable it. */
     digestHour: number;
+    /**
+     * Whether a pressed Button is answered so only its presser sees it
+     * (Bot API 10.2), where the answer is not a report or the menu.
+     */
+    ephemeralAnswers: boolean;
+    /**
+     * Whether a message that has a rich form (Bot API 10.1) — the summary —
+     * is sent as one: headings, tables, a block that folds.
+     */
+    richMessages: boolean;
     /** Whether the always-current status messages are maintained at all. */
     live: boolean;
     /**
@@ -472,6 +482,8 @@ export const readConfig = (env: Environment): AppConfig =>
         repositoryFreePercent: read.integer('TELEGRAM_REPOSITORY_FREE_PERCENT', 10, { min: 0, max: 100 }),
         configBackupDays: read.integer('TELEGRAM_CONFIG_BACKUP_DAYS', 2, { min: 0 }),
         digestHour: read.integer('TELEGRAM_DIGEST_HOUR', -1, { min: -1, max: 23 }),
+        ephemeralAnswers: read.flag('TELEGRAM_EPHEMERAL_ANSWERS', true),
+        richMessages: read.flag('TELEGRAM_RICH_MESSAGES', true),
         live: read.flag('TELEGRAM_LIVE', true),
         liveOrphans: read.flag('TELEGRAM_LIVE_ORPHANS', false),
         liveTopics: {

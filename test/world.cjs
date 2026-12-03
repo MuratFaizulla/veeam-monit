@@ -93,7 +93,7 @@ function fakeBotApi(handlers = {}) {
     if (method === 'createForumTopic') {
       return { ok: true, result: { message_thread_id: (thread += 1), name: payload.name } };
     }
-    if (method === 'sendMessage' || method === 'sendDocument') return { ok: true, result: { message_id: (message += 1) } };
+    if (method === 'sendMessage' || method === 'sendDocument' || method === 'sendRichMessage') return { ok: true, result: { message_id: (message += 1) } };
     return { ok: true, result: true };
   };
   return {
@@ -125,6 +125,9 @@ function world(env = {}, handlers = {}, stateFile) {
     // The live status messages have their own tests; leaving them on would add
     // two sends to every cycle and drown the assertions below.
     TELEGRAM_LIVE: 'false',
+    // Rich messages have their own tests; elsewhere the plain text every
+    // assertion reads would go as sendRichMessage instead.
+    TELEGRAM_RICH_MESSAGES: 'false',
     ...env,
   });
   const telegram = app.telegram;
