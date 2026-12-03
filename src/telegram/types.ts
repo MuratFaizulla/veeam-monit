@@ -148,11 +148,17 @@ export interface NotificationEvent {
   /** Free-form trailing block, HTML-escaped. */
   body?: string;
   /**
-   * What `body` says, as a rich message's HTML (Bot API 10.1). Where it is
-   * set, the event goes as a rich message — its fields a table, this under
-   * them — and `body` stays for where Telegram takes none.
+   * What `lines` and `body` say, as a rich message's HTML (Bot API 10.1),
+   * laid out by whoever raised the event: it goes under the event's figures
+   * in place of them. Every event goes as a rich message where Telegram takes
+   * one (`renderRichEvent`); this is for an event that has more to lay out
+   * than lines.
    */
   richBody?: string;
+  /** Facts placing the event, as HTML, on the rich message's line under its title after the verdict word: «VM backup · ran 42 min». */
+  richMeta?: string[];
+  /** The verdict in a sentence, as HTML, set off under the title of the rich message as the reports set theirs. */
+  richVerdict?: string;
   /**
    * Identity of the condition being reported. Two events with the same key
    * inside `cooldownMs` produce one message, which is what keeps a permanently

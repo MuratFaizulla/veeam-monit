@@ -87,11 +87,24 @@ A VM stands by its own result in the job's newest run, then by its newest point:
 
 While a report triggered by a button is made — «📄 Отчёт PDF» under a job card, «🗂 Точки» and «🔄 Обновить» under a job's points — that button is disabled and says «⏳ Готовлю…» (preparing), so a second press cannot ask for it again; it comes back once the file is sent, or once making it failed. A restart in between leaves it disabled: «🔄 Обновить» on the card, or `/job`, gives a fresh one.
 
-## The summary as a rich message
+## Rich messages
 
-`/digest`, «📊 Сводка» and the daily summary are sent as a rich message (Bot API 10.1): a heading, the figures in a table, and the jobs that are not well in a second table, each with the day it last ran. The jobs Veeam has no next run for are in a block folded under «Следующего запуска нет — N» (no next run), opened with a tap. When every job is fine, a line says so. At most 200 jobs are listed, and the rest are counted.
+The summary, every alert and the job card are sent as rich messages (Bot API 10.1), laid out as the first page of a PDF report is:
 
-Where Telegram refuses a rich message — a Bot API server older than 10.1 — the summary is sent as plain text, as before; the log says why. `TELEGRAM_RICH_MESSAGES=false` always sends the plain one. Alerts and the live topics stay plain text.
+- **the title** with its colour — 🔴, 🟡, 🟢 — and under it the verdict in a word, «Критично» (critical), «Внимание» (attention), «Норма» (fine), with the facts that place it: what kind of job, how many objects, how long it ran;
+- **the verdict in a sentence**, set off with a bar beside it as the report's is: the summary's «Критично: 2 задания с ошибкой, 1 с предупреждением», a card's reason the last run went wrong, an alert's «Veeam will retry ≈ 03:54»;
+- **sections** under headings — «Коротко» (in short) and the others — with ruled tables;
+- **a footer**: «Veeam Backup & Replication», what the message is, and when, in the reader's own zone.
+
+The colour is in the title because the title is what a notification shows. A rich message has no colours of its own, so the PDF's coloured verdict is the bar and the 🔴🟡🟢 the plain messages already use.
+
+**The summary**, `/digest`, «📊 Сводка» and the daily one: the verdict, the figures in a table, and the jobs that are not well in a second table, each with the day it last ran. The jobs Veeam has no next run for are in a block folded under «Следующего запуска нет — N» (no next run), opened with a tap. At most 200 jobs are listed, and the rest are counted.
+
+**An alert**: the job and how it ended in the title, the kind of job, when it started and how long it ran under it, what happens next set off — Veeam's retry, or that there are no more — and the machines in a table with what Veeam said of each, the failed first; twenty of each kind are listed, and the rest counted. The alerts about servers, repositories and the configuration backup have their figures in a table. Alerts stay in English.
+
+**A job card**: the job and its result in the title, what it is under it, then set off whether it runs now and how far it has got, or why the last run went wrong and how many runs in a row failed. «Коротко» (in short): the last run, how long it took, the next run and the points. Then what did not go through, machine by machine; how fast the last run went; the last runs, the reason under each one that went wrong; the restore points. The settings and the machines are folded, opened with a tap.
+
+Where Telegram refuses a rich message — a Bot API server older than 10.1 — the plain message is sent instead, as before; the log says why. `TELEGRAM_RICH_MESSAGES=false` always sends the plain one. The live topics stay plain text for now.
 
 ## Answers for one
 

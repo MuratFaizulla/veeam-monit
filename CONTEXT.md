@@ -1055,6 +1055,30 @@ the Answer that follows (`later`). Both are the report's own. A job's points
 with nothing to draw — no Evidence yet, a replica — are answered once, at
 once, with why.
 
+## Rich message
+
+A message in Telegram's rich form (Bot API 10.1) — headings, ruled tables,
+a block quotation, folds, a footer — laid out as the first page of a PDF
+report is: the title with its colour, the verdict in a word and the facts
+that place it under it, the verdict in a sentence set off, sections with
+tables, and a footer naming Veeam Backup & Replication, what it is and when.
+Every one is built from the pieces in `src/telegram/rich.ts`, so the summary,
+the alerts and the cards read as one family, as the reports do; a renderer
+that wrote its own `<table>` would start a second look within a week.
+
+It goes beside the plain message, never instead of it: the plain one is what
+Telegram is sent when it refuses the rich one, an older Bot API server, and
+what `TELEGRAM_RICH_MESSAGES=false` sends. So a rich form says what the plain
+one says, laid out, and nothing it does not. Every **event** has one
+(`renderRichEvent`); an event with more to lay out than lines gives its own
+body, facts and verdict (`richBody`, `richMeta`, `richVerdict`), as a job
+alert does. An **answer** carries its own, as the **Job card** does.
+
+The colour goes in the title, not above it as the PDF's kicker: a
+notification shows the beginning of a message. A rich message has no colours
+of its own — the PDF's coloured verdict is the block quotation's bar and the
+🔴🟡🟢 of the plain messages.
+
 ## Estate answers
 
 What a command or a **Button** asks about the estate, answered: the

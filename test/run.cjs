@@ -18,6 +18,7 @@ require('./calendar.test.cjs');
 require('./machines.test.cjs');
 require('./topics.test.cjs');
 require('./alerts.test.cjs');
+require('./rich.test.cjs');
 require('./config.test.cjs');
 require('./logging.test.cjs');
 require('./servers.test.cjs');
