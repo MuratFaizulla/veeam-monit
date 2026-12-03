@@ -9,7 +9,12 @@
  * so the status, the classification getters and the remap had no observer.
  */
 export class VeeamApiError extends Error {
-  constructor(message: string, readonly upstreamStatus: number | null = null) {
+  constructor(
+    message: string,
+    readonly upstreamStatus: number | null = null,
+    /** Veeam took the request and never answered it within the timeout. */
+    readonly timedOut = false,
+  ) {
     super(message);
     this.name = 'VeeamApiError';
   }

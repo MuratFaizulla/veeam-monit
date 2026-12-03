@@ -290,10 +290,12 @@ export class VeeamHttpService {
   /** The request never reached Veeam: DNS, TLS, timeout, connection refused. */
   private transportError(error: unknown, path: string, timeoutMs: number): VeeamApiError {
     let message = `Failed to reach the Veeam server at ${this.config.baseUrl}`;
+    let timedOut = false;
 
     if (isAxiosError(error)) {
       const code = error.code ?? '';
       if (code === 'ECONNABORTED') {
+        timedOut = true;
         message = `The Veeam server did not respond within ${timeoutMs} ms`;
       } else if (code.includes('CERT') || code === 'DEPTH_ZERO_SELF_SIGNED_CERT') {
         message = `TLS handshake with ${this.config.baseUrl} failed (${code}). Pin its certificate with VEEAM_TLS_CERTS, or set VEEAM_INSECURE_TLS=true`;
@@ -304,7 +306,7 @@ export class VeeamHttpService {
 
     this.logger.error(`${path}: ${message}`);
 
-    return new VeeamApiError(message, null);
+    return new VeeamApiError(message, null, timedOut);
   }
 
   /** Veeam answered with a 4xx/5xx and, usually, an Error model in the body. */

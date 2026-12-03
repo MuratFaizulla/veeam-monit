@@ -568,9 +568,250 @@ test('the 📄 key asks which report; the VM key offers every server and all of 
   w.api.reset();
   await typed(w, '💻 Все серверы');
   await w.commands.settled();
-  assert.equal(w.api.sent()[0].text, '⏳ ВМ все');
-  assert.deepEqual(labels(w.api.sent()[0].reply_markup)[0], ['🖥 Серверы', '📄 Отчёт'], 'и главное меню вернулось');
+  const [coming] = w.api.sent();
+  assert.equal(coming.text, ['⏳ <b>Готовлю ВМ все</b>', '▱▱▱▱▱▱▱▱▱▱', '', '▫️ Серверы', '▫️ PDF и Excel'].join('\n'));
+  // Telegram edits no message a keyboard came under: the menu comes with the files.
+  assert.equal(coming.reply_markup, undefined);
   const files = w.api.of('sendDocument');
   assert.deepEqual(files.map((file) => file.document.filename), ['vms.pdf', 'vms.xlsx']);
+  assert.deepEqual(labels(files[0].reply_markup)[0], ['🖥 Серверы', '📄 Отчёт'], 'и главное меню вернулось');
   assert.equal(files[1].caption, 'Excel');
+  // And the message that said it was coming says it is done.
+  const edits = w.api.of('editMessageText');
+  assert.ok(edits.length && edits.every((edit) => edit.message_id === edits[0].message_id && String(edit.chat_id) === String(CHAT)), 'one message, edited');
+  assert.match(edits.at(-1).text, /^✅ <b>Готово: ВМ все<\/b> — за \d+ с\. PDF и Excel ниже\.$/);
+});
+
+test('a report that fails says so in the message that said it was coming, and why below it', async () => {
+  const w = world();
+  await typed(w, '/vms сломан');
+  await w.commands.settled();
+  const [coming, failed] = w.api.sent();
+  assert.match(coming.text, /^⏳ <b>Готовлю ВМ сломан<\/b>/);
+  assert.match(failed.text, /Не удалось ответить[\s\S]*Veeam не ответил/);
+  assert.deepEqual(w.api.of('sendDocument'), []);
+  assert.match(w.api.of('editMessageText').at(-1).text, /^❌ <b>Не получилось: ВМ сломан<\/b> — через \d+ с\. Почему — ниже\.$/);
+});
+
+/* ------------------------------------------------------------------ *
+ * Waiting for less: the message that shows how far it has got,
+ * what a server never answered, and what was read a moment ago
+ * ------------------------------------------------------------------ */
+
+const { waitingText, endedText, durationWords, WaitingMessage } = require('../dist/updates/waiting');
+const { MachinesReports, MachinesSteps } = require('../dist/estate/machines-reports');
+const { VeeamApiError } = require('../dist/veeam/api.error');
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('the message says the steps, how much of them is done, how long it has gone and took last time', () => {
+  const waiting = { what: 'список ВМ под бэкапом veeam01', steps: [], before: 25_000, note: 'Придут PDF и Excel.' };
+  const steps = [
+    { text: 'veeam01: как прошли последние запуски — 40 из 80', state: 'now', part: 0.5 },
+    { text: 'Остальные серверы — 4 из 4', state: 'done' },
+    { text: 'Размеры старых цепочек', state: 'next' },
+    { text: 'PDF и Excel', state: 'next' },
+  ];
+  assert.equal(
+    waitingText(waiting, steps, 14_200),
+    [
+      '⏳ <b>Готовлю список ВМ под бэкапом veeam01</b>',
+      '▰▰▰▱▱▱▱▱▱▱',
+      '',
+      '⏳ veeam01: как прошли последние запуски — 40 из 80',
+      '✅ Остальные серверы — 4 из 4',
+      '▫️ Размеры старых цепочек',
+      '▫️ PDF и Excel',
+      '',
+      'Прошло 14 с · в прошлый раз 25 с',
+      'Придут PDF и Excel.',
+    ].join('\n'),
+  );
+  // Said at once: nothing gone yet, only how long it took last time.
+  assert.match(waitingText(waiting, steps, 0), /\nВ прошлый раз заняло 25 с\.\n/);
+  assert.equal(durationWords(75_000), '1 мин 15 с');
+  assert.equal(durationWords(120_000), '2 мин');
+  assert.equal(endedText({ ...waiting, sent: 'PDF и Excel ниже.' }, 'sent', 18_000), '✅ <b>Готово: список ВМ под бэкапом veeam01</b> — за 18 с. PDF и Excel ниже.');
+  assert.match(endedText(waiting, 'unsent', 1_000), /^❌ <b>Не отправил/);
+});
+
+test('the message is edited as the steps move, not more often than the pace, and says once it is done', async () => {
+  const edits = [];
+  const took = [];
+  const waiting = { what: 'ВМ', steps: [{ text: 'Серверы', state: 'next' }], took: (ms) => took.push(ms) };
+  const shown = new WaitingMessage(waiting, async (text) => (edits.push(text), true), Date.now(), { gap: 30, tick: 1_000 });
+  // Moves faster than the pace are said as one edit: the last.
+  shown.moved([{ text: 'Серверы — 1 из 3', state: 'now', part: 1 / 3 }]);
+  shown.moved([{ text: 'Серверы — 2 из 3', state: 'now', part: 2 / 3 }]);
+  await pause(60);
+  assert.equal(edits.length, 1, edits.join('\n---\n'));
+  assert.match(edits[0], /⏳ Серверы — 2 из 3/);
+  assert.match(edits[0], /^⏳ <b>Готовлю ВМ<\/b>\n▰▰▰▰▰▰▱▱▱▱\n/);
+  shown.moved([{ text: 'Серверы — 3 из 3', state: 'done' }]);
+  await pause(60);
+  assert.equal(edits.length, 2);
+  await shown.ended('sent');
+  assert.match(edits.at(-1), /^✅ <b>Готово: ВМ<\/b> — за \d+ с\.$/);
+  assert.equal(took.length, 1);
+  // Ended: what moves after is not said.
+  shown.moved([{ text: 'поздно', state: 'now' }]);
+  await pause(60);
+  assert.equal(edits.length, 3);
+});
+
+/** A reader of a server whose job list never answers, nor one job's settings: 66 and its switched-off replicas. */
+const silentServer = (asked) => {
+  const timedOut = () => new VeeamApiError('The Veeam server did not respond within 20000 ms', null, true);
+  return {
+    jobStates: async () => [
+      { id: 'j1', name: 'ALM_DC', type: 'Backup', status: 'active', result: 'success' },
+      { id: 'r1', name: 'OFD-VDC (reserv)', type: 'VSphereReplica', status: 'disabled', result: 'none' },
+    ],
+    jobConfigurations: async (timeoutMs) => {
+      asked.push(`list:${timeoutMs}`);
+      throw timedOut();
+    },
+    jobConfiguration: async (id, timeoutMs) => {
+      asked.push(`config:${id}:${timeoutMs}`);
+      if (id === 'r1') throw timedOut();
+      return { id, name: 'ALM_DC', type: 'Backup', schedule: { runAutomatically: true, daily: { isEnabled: true, dailyKind: 'Everyday', localTime: '22:00' } }, virtualMachines: { includes: [{ name: 'dc01', hostName: 'vc01', type: 'VirtualMachine' }] } };
+    },
+    repositoryStates: async () => [],
+    backups: async () => [],
+    restorePoints: async () => [],
+    sessionsCreatedAfter: async () => [{ id: 's1', jobId: 'j1', sessionType: 'BackupJob', creationTime: '2026-12-02T22:00:00+05:00', endTime: '2026-12-02T22:20:00+05:00', result: { result: 'Success' } }],
+    machineResults: async () => [{ name: 'dc01', result: 'success' }],
+  };
+};
+
+test('a job list or a job\'s settings a server never answered are not waited for again for a while', async () => {
+  const asked = [];
+  const stages = [];
+  const habits = { silentJobs: new Map() };
+  const first = await readMachinesServer('srv-vbr-alm-dc', silentServer(asked), 'machines', AT, TZ, { habits, told: (stage) => stages.push(stage) });
+  // The list waits twenty seconds, not thirty; a job's settings ten.
+  assert.deepEqual(asked, ['list:20000', 'config:j1:10000', 'config:r1:10000']);
+  assert.equal(first.jobs[0].includes[0].name, 'dc01');
+  assert.match(first.error, /настройки 1 заданий не прочитаны/);
+  assert.equal(habits.listSilentUntil, AT + 6 * HOUR);
+  assert.deepEqual([...habits.silentJobs], [['r1', AT + 6 * HOUR]]);
+  assert.deepEqual(stages.at(-1), { stage: 'runs', done: 1, of: 1 });
+  assert.ok(stages.some((stage) => stage.stage === 'configurations' && stage.done === 2 && stage.of === 2));
+
+  // An hour later: each job's settings, without the list and without the job that hung.
+  asked.length = 0;
+  const again = await readMachinesServer('srv-vbr-alm-dc', silentServer(asked), 'machines', AT + HOUR, TZ, { habits });
+  assert.deepEqual(asked, ['config:j1:10000']);
+  assert.equal(again.error, 'настройки 1 заданий не прочитаны', 'the job skipped is still said not read');
+  assert.equal(again.chainsIncomplete, undefined);
+
+  // Six hours on, both are asked again.
+  asked.length = 0;
+  await readMachinesServer('srv-vbr-alm-dc', silentServer(asked), 'machines', AT + 7 * HOUR, TZ, { habits });
+  assert.deepEqual(asked, ['list:20000', 'config:j1:10000', 'config:r1:10000']);
+});
+
+test('a list that failed but answered is asked again next time: only one that never answered is not', async () => {
+  const asked = [];
+  const reader = { ...silentServer(asked), jobConfigurations: async () => { asked.push('list'); throw new VeeamApiError('HTTP 500', 500); } };
+  const habits = { silentJobs: new Map() };
+  await readMachinesServer('veeam01', reader, 'machines', AT, TZ, { habits });
+  assert.equal(habits.listSilentUntil, undefined);
+});
+
+test('an old chain\'s size read once is taken for a day, and the count says how many were', async () => {
+  const reading = twoServers();
+  reading.servers[1].backups.push({ id: 'c2', name: 'OLD_JOB', repositoryId: 'rB', points: [...points('o1', 400 * 24, 410 * 24)] });
+  let asked = 0;
+  const readers = new Map(['veeam01', 'veeam02'].map((name) => [name, { backupFiles: async () => (asked++, [{ backupSize: 2 * GB }]) }]));
+  const known = new Map();
+  const counts = [];
+  await readChainSizes(reading, readers, { known, told: (...count) => counts.push(count) });
+  const chains = oldChainViews(reading).length;
+  assert.equal(asked, chains);
+  assert.deepEqual(counts.at(-1), [chains, chains, 0]);
+
+  // The next report: every size from memory, nothing asked.
+  const next = twoServers();
+  next.servers[1].backups.push({ id: 'c2', name: 'OLD_JOB', repositoryId: 'rB', points: [...points('o1', 400 * 24, 410 * 24)] });
+  counts.length = 0;
+  await readChainSizes(next, readers, { known, told: (...count) => counts.push(count) });
+  assert.equal(asked, chains);
+  assert.deepEqual(counts, [[chains, chains, chains]]);
+  assert.equal(chainsOf(next).chains.find((chain) => chain.name === 'OLD_JOB').size, 2 * GB);
+
+  // A day on, read again.
+  const later = { ...twoServers(), at: AT + DAY };
+  await readChainSizes(later, readers, { known });
+  assert.equal(asked, 2 * chains);
+});
+
+test('the steps of the VM report: one server\'s reads counted, the others, the sizes, the files', () => {
+  const told = [];
+  const steps = new MachinesSteps(['veeam01'], ['veeam02', 'veeam03'], (now) => told.push(now));
+  assert.deepEqual(steps.steps().map((step) => step.state), ['next', 'next', 'next', 'next'], 'none begun when said');
+  steps.begin();
+  steps.reading({ stage: 'runs', done: 40, of: 80 });
+  steps.other(true);
+  assert.deepEqual(told.at(-1).slice(0, 2), [
+    { text: 'veeam01: как прошли последние запуски — 40 из 80', state: 'now', part: 0.5 },
+    { text: 'Остальные серверы, для старых цепочек — 1 из 2 (1 из памяти)', state: 'now', part: 0.5 },
+  ]);
+  steps.read('veeam01');
+  steps.other(false);
+  steps.sized(120, 169, 100);
+  assert.deepEqual(told.at(-1).map((step) => [step.state, step.text]), [
+    ['done', 'veeam01: задания, запуски и точки'],
+    ['done', 'Остальные серверы, для старых цепочек — 2 из 2 (1 из памяти)'],
+    ['now', 'Размеры старых цепочек — 120 из 169 (100 из памяти)'],
+    ['next', 'PDF и Excel'],
+  ]);
+  steps.print();
+  assert.equal(told.at(-1).at(-1).state, 'now');
+
+  // Every server: which are still awaited.
+  const every = new MachinesSteps(['veeam01', 'srv-vbr-alm-dc'], []);
+  every.begin();
+  every.read('veeam01');
+  assert.deepEqual(every.steps()[0], { text: 'Серверы: задания, запуски и точки — 1 из 2 · жду srv-vbr-alm-dc', state: 'now', part: 0.5 });
+});
+
+test('the next report within ten minutes takes the other servers as read, and reads its own server afresh', async () => {
+  const reads = { veeam01: 0, veeam02: 0 };
+  const readerOf = (name) => ({
+    jobStates: async () => (reads[name]++, []),
+    jobConfigurations: async () => [],
+    jobConfiguration: async () => ({}),
+    repositoryStates: async () => [],
+    backups: async () => [],
+    restorePoints: async () => [],
+    sessionsCreatedAfter: async () => [],
+    machineResults: async () => [],
+    backupFiles: async () => [],
+  });
+  const estates = { all: ['veeam01', 'veeam02'].map((name) => ({ name, key: name, baseUrl: 'https://10.0.0.1:9419', reader: readerOf(name) })) };
+  const config = { getOrThrow: () => ({ timezone: TZ }) };
+  const printer = { print: async () => Buffer.from('%PDF') };
+  const reports = new MachinesReports(config, estates, printer);
+
+  const asked = reports.asked(estates.all[0]);
+  assert.equal(asked.waiting.what, 'список ВМ под бэкапом veeam01');
+  assert.equal(asked.waiting.before, undefined);
+  const told = [];
+  const answer = await asked.later((steps) => told.push(steps));
+  assert.match(answer.document.filename, /\.pdf$/);
+  assert.deepEqual(reads, { veeam01: 1, veeam02: 1 });
+  assert.equal(told.at(-1).at(-1).state, 'now', 'the files under way last');
+  asked.waiting.took(14_000);
+  assert.equal(reports.asked(estates.all[0]).waiting.before, 14_000, 'how long it took is said next time');
+
+  // About veeam02 now: veeam01 was read a moment ago, veeam02 is read afresh.
+  await reports.answer(estates.all[1]);
+  assert.deepEqual(reads, { veeam01: 1, veeam02: 2 });
+  // About veeam01 again: its own read afresh, veeam02 taken.
+  await reports.answer(estates.all[0]);
+  assert.deepEqual(reads, { veeam01: 2, veeam02: 2 });
+  // Every server: all of them afresh.
+  await reports.answer(undefined);
+  assert.deepEqual(reads, { veeam01: 3, veeam02: 3 });
 });

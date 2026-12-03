@@ -1,3 +1,4 @@
+import { Progress, Waiting } from '../estate/answer';
 import { escapeHtml } from '../telegram/format';
 import { Action, mainKeyboard } from './keyboard';
 import { TelegramFile } from '../telegram/transport.service';
@@ -34,11 +35,13 @@ export interface Reply {
   /** Files sent right after `document`, each under its own caption, as HTML. */
   also?: Array<{ document: TelegramFile; caption: string }>;
   /**
-   * The Reply this one says is coming — a report that takes a minute or two
-   * to read and print. Made after this one is said, without holding up
-   * the next Update: they are answered one at a time.
+   * The Reply this one says is coming — a report that takes a while to read
+   * and print. Made after this one is said, without holding up the next
+   * Update: they are answered one at a time. Told its steps, where it has.
    */
-  later?: () => Promise<Reply>;
+  later?: (progress: Progress) => Promise<Reply>;
+  /** The report coming, shown step by step in this message until it is sent (`./waiting`). */
+  waiting?: Waiting;
 }
 
 /** The question a command or a Button put. */
