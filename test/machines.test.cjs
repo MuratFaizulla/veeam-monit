@@ -104,6 +104,29 @@ test('each machine stands by its own run and its newest point: fresh, failed, mi
   assert.ok(report.findings.some((finding) => /в двух заданиях/.test(finding.title)));
 });
 
+test('a vCloud run\'s task for the vApp is not a machine, and two jobs taking different machines of one vApp are not a double', () => {
+  // CLT_AIFC_production and CLT_AIFC_production_1C take different machines of the vApp «aifc»; each run has a task for «aifc» too.
+  const vcd = (id, name, machines, tasks) =>
+    backupJob(id, name, { type: 'CloudDirectorBackup', includes: machines.map((vm) => include(vm, 'vcd.example.kz')), tasks: tasks.map((task) => ({ name: task, result: 'success' })) });
+  const server = {
+    server: 'veeam01',
+    repositories: [{ id: 'rA', name: 'BKP01', key: REPO_KEY }],
+    jobs: [
+      vcd('j1', 'CLT_AIFC_production', ['aifc-app', 'aifc-db'], ['aifc', 'aifc-app', 'aifc-db']),
+      vcd('j2', 'CLT_AIFC_production_1C', ['aifc-1c'], ['aifc', 'aifc-1c']),
+      // A job of a whole vApp names it: its task of that name is the vApp's on every job.
+      backupJob('j3', 'CLT_KHC_whole', { type: 'CloudDirectorBackup', includes: [{ name: 'khc_vApp', host: 'vcd.example.kz', type: 'vApp' }], tasks: [{ name: 'khc_vApp', result: 'success' }, { name: 'khc-web', result: 'success' }] }),
+      backupJob('j4', 'CLT_KHC_org', { type: 'CloudDirectorBackup', includes: [{ name: 'khc_vdc', host: 'vcd.example.kz', type: 'OrganizationVDC' }], tasks: [{ name: 'khc_vApp', result: 'success' }, { name: 'khc-db', result: 'success' }] }),
+    ],
+    backups: [],
+  };
+  const report = machinesReportOf({ at: AT, servers: [server], scope: ['veeam01'] });
+  assert.deepEqual(report.rows.map((row) => `${row.job}:${row.vm}`).sort(), [
+    'CLT_AIFC_production:aifc-app', 'CLT_AIFC_production:aifc-db', 'CLT_AIFC_production_1C:aifc-1c', 'CLT_KHC_org:khc-db', 'CLT_KHC_whole:khc-web',
+  ]);
+  assert.deepEqual(report.twice, []);
+});
+
 test('a run due by the schedule that never came leaves every point of the job late', () => {
   const server = veeam01();
   server.jobs = [backupJob('j1', 'WEB_daily', { includes: [include('web01')], lastRun: { at: AT - 3 * DAY, result: 'success' }, tasks: [{ name: 'web01', result: 'success' }] })];

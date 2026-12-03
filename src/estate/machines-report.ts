@@ -270,7 +270,11 @@ const pointsByMachine = (server: MachinesServer): Map<string, Map<string, { coun
  * machine it names by itself. A job that names a container and has no run
  * to say what is in it goes by its newest points.
  */
-const machinesOf = (job: MachinesJob, points: Map<string, { count: number; newest: number }> | undefined): Array<{ name: string; via?: string; host: string; size?: number }> => {
+const machinesOf = (
+  job: MachinesJob,
+  points: Map<string, { count: number; newest: number }> | undefined,
+  vapps: ReadonlySet<string> = new Set(),
+): Array<{ name: string; via?: string; host: string; size?: number }> => {
   const containers = job.includes.filter((include) => include.type.toLowerCase() !== 'virtualmachine');
   const viaOf = (host: string) => {
     const on = containers.filter((container) => !host || container.host === host);
@@ -289,7 +293,10 @@ const machinesOf = (job: MachinesJob, points: Map<string, { count: number; newes
     const named = job.includes.some((include) => same(include.name, name) && include.type.toLowerCase() === 'virtualmachine');
     out.set(name.toLowerCase(), { name, host, ...(size !== undefined ? { size } : {}), ...(named ? {} : { via: viaOf(host) }) });
   };
-  for (const task of job.tasks ?? []) add(task.name);
+  // A job that names its machines one by one backs up those. A vCloud run also has a task for
+  // the vApp that holds them, and two jobs taking different machines of one vApp each have it.
+  const oneByOne = job.includes.length > 0 && !containers.length;
+  if (!oneByOne) for (const task of job.tasks ?? []) if (!vapps.has(task.name.toLowerCase())) add(task.name);
   for (const include of job.includes) if (include.type.toLowerCase() === 'virtualmachine') add(include.name);
   if (!job.tasks?.length && containers.length && points) {
     // The newest day of its points: what it took the last time it ran.
@@ -298,6 +305,10 @@ const machinesOf = (job: MachinesJob, points: Map<string, { count: number; newes
   }
   return [...out.values()];
 };
+
+/** The vApps a server's jobs name: a task of that name is the vApp's, not a machine's. */
+const vappsOf = (server: MachinesServer): Set<string> =>
+  new Set(server.jobs.flatMap((job) => job.includes.filter((include) => include.type.toLowerCase() === 'vapp').map((include) => include.name.toLowerCase())));
 
 /** One machine's row: its points, and how it stands. */
 const rowOf = (
@@ -465,7 +476,7 @@ export const chainsOf = (reading: MachinesReading): { chains: OldChain[]; hidden
       if (job.disabled || kindOf(job.type) !== 'Backup') continue;
       // A job that names a folder or a tag says what is in it only through its newest run.
       if (!job.tasks?.length && job.includes.some((include) => include.type.toLowerCase() !== 'virtualmachine')) continue;
-      const now = new Set(machinesOf(job, byJob.get(job.id)).map((machine) => machine.name.toLowerCase()));
+      const now = new Set(machinesOf(job, byJob.get(job.id), vappsOf(server)).map((machine) => machine.name.toLowerCase()));
       for (const [name, point] of byJob.get(job.id) ?? []) {
         if (now.has(name)) continue;
         const shown = server.backups.flatMap((backup) => (backup.jobId === job.id ? backup.points : [])).find((candidate) => candidate.name.toLowerCase() === name)?.name ?? name;
@@ -496,8 +507,9 @@ export const machinesReportOf = (reading: MachinesReading): MachinesReport => {
   for (const server of scoped) {
     const repositories = new Map(server.repositories.map((repository) => [repository.id, repository.name]));
     const byJob = pointsByMachine(server);
+    const vapps = vappsOf(server);
     for (const job of server.jobs) {
-      const machines = machinesOf(job, byJob.get(job.id));
+      const machines = machinesOf(job, byJob.get(job.id), vapps);
       if (job.disabled) {
         disabled.push({ server: server.server, job: job.name, machines: machines.map((machine) => machine.name), ...(job.description && !/^created by /i.test(job.description) ? { note: job.description } : {}) });
         continue;
