@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TelegramModule } from '../telegram/telegram.module';
 import { VeeamModule } from '../veeam/veeam.module';
-import { BannerPainter } from './banner';
 import { CalendarReports } from './calendar-reports';
 import { EstateAnswers } from './estate-answers';
 import { JobReports } from './job-reports';
@@ -26,7 +25,7 @@ import { ServerEstates } from './server-estates';
  */
 @Module({
   imports: [VeeamModule, TelegramModule],
-  providers: [ServerEstates, ReportPrinter, BannerPainter, RepositoryReports, JobReports, PointsReports, CalendarReports, MachinesReports, EstateAnswers],
+  providers: [ServerEstates, ReportPrinter, RepositoryReports, JobReports, PointsReports, CalendarReports, MachinesReports, EstateAnswers],
   exports: [ServerEstates, RepositoryReports, EstateAnswers],
 })
 export class EstateModule {}
