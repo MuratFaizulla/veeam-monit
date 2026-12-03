@@ -705,6 +705,8 @@ test('the 📅 key offers every server, the selected one first, and a server\'s 
   await keyed(w, '📅 BAAS').done;
   const coming = w.api.sent()[0];
   assert.match(coming.text, /Готовлю календарь заданий BAAS/);
-  assert.deepEqual(labels(coming.reply_markup)[0], ['🖥 Серверы', '📄 Отчёт'], 'and the main menu is back');
+  // Telegram edits no message a keyboard came under: the main menu comes with the PDF.
+  assert.equal(coming.reply_markup, undefined);
   await w.commands.settled();
+  assert.deepEqual(labels(w.api.of('sendDocument')[0].reply_markup)[0], ['🖥 Серверы', '📄 Отчёт'], 'and the main menu is back');
 });

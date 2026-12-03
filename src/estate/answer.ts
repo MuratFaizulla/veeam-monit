@@ -43,6 +43,8 @@ export interface Step {
   state: 'done' | 'now' | 'next';
   /** How much of a step under way is done, 0 to 1, where that is counted. */
   part?: number;
+  /** How much of the whole report the step usually takes, against the others: 1 unless said. */
+  weight?: number;
 }
 
 /** Told the steps of a report as they stand, each time one moves. */

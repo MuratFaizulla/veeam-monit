@@ -224,5 +224,11 @@ const asked = (estates: ServerEstates, store: TelegramStateStore, server?: strin
 /** An answer about `estate`, carrying its key for the Buttons under it, and naming it when there are several. */
 const about = (estate: ServerEstate, answer: Answer, named: boolean): Answer =>
   named
-    ? { ...answer, text: `🖥 <b>${escapeHtml(estate.name)}</b>\n\n${answer.text}`, server: estate.key }
+    ? {
+        ...answer,
+        text: `🖥 <b>${escapeHtml(estate.name)}</b>\n\n${answer.text}`,
+        // A report coming says its server in the message that shows it coming, which replaces the text.
+        ...(answer.waiting ? { waiting: { ...answer.waiting, what: `${answer.waiting.what} · ${escapeHtml(estate.name)}` } } : {}),
+        server: estate.key,
+      }
     : { ...answer, server: estate.key };

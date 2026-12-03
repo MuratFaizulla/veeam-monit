@@ -6,7 +6,7 @@ import { plural } from '../telegram/time';
 import { instantOf, Job } from '../veeam/estate';
 import { saidOf } from '../veeam/session-text';
 import { VeeamBackupFile } from '../veeam/types';
-import { Answer } from './answer';
+import { Answer, Progress } from './answer';
 import { JobReads } from './job-reads';
 import { judgementOf, ProtectionThresholds, thresholdsOf, VerdictWords } from './job-standing';
 import { CALENDAR_DAYS } from './points-calendar';
@@ -15,6 +15,7 @@ import { pointsReportPage } from './points-report-page';
 import { printedAnswer } from './report-envelope';
 import { ReportPrinter } from './report-printer';
 import { ServerEstate } from './server-estates';
+import { countedReads, Steps } from './steps';
 
 const DAY = 86_400_000;
 
@@ -60,16 +61,21 @@ export class PointsReports {
   asked(estate: ServerEstate, job: Job): Answer {
     const seen = pointsReportOf(this.known(estate, job, Date.now()).reading, this.timezone);
     if (!seen.drawn) return { ...unseenAnswer(seen), jobId: job.id, about: 'points' };
+    const what = `PDF по точкам ${escapeHtml(job.name)}`;
     return {
-      text: `⏳ <b>Готовлю PDF по точкам ${escapeHtml(job.name)}</b> — несколько секунд.`,
-      later: () => this.answer(estate, job),
+      text: `⏳ <b>Готовлю ${what}</b> — несколько секунд.`,
+      waiting: { what, steps: pointsSteps().steps, note: 'Обычно несколько секунд.', sent: 'PDF ниже.' },
+      later: (progress) => this.answer(estate, job, progress),
     };
   }
 
   /** The points of `job` on `estate`, as a PDF with its caption, and the Buttons that ask again or open its card. */
-  async answer(estate: ServerEstate, job: Job): Promise<Answer> {
+  async answer(estate: ServerEstate, job: Job, progress?: Progress): Promise<Answer> {
+    const steps = pointsSteps(progress);
+    steps.begin('read');
     const { reading: known, backups } = this.known(estate, job, Date.now());
-    const reading = await readPoints(estate, known, backups, this.timezone);
+    const reading = await readPoints(estate, known, backups, this.timezone, (done, of) => steps.count('read', done, of));
+    steps.begin('pdf');
     const report = pointsReportOf(reading, this.timezone);
     const addressed = { jobId: job.id, about: 'points' as const, server: estate.key };
     if (!report.drawn) return { ...unseenAnswer(report), ...addressed };
@@ -125,14 +131,17 @@ export const readPoints = async (
   reading: PointsReading,
   backups: readonly string[],
   timezone: string,
+  /** Told how many of the reads have come back, as each does. */
+  told: (done: number, of: number) => void = () => undefined,
 ): Promise<PointsReading> => {
   if (reading.evidence.status !== 'ready' || reading.evidence.byRuns) return reading;
   const { job } = reading;
+  const counted = countedReads(4, told);
   const [files, configured, names, failures] = await Promise.all([
-    filesOf(estate.reader, backups),
-    estate.reads.configurationOf(job),
-    estate.inventory.names(),
-    failuresOf(estate.reads, job, reading.at - CALENDAR_DAYS * DAY, timezone),
+    counted(filesOf(estate.reader, backups)),
+    counted(estate.reads.configurationOf(job)),
+    counted(estate.inventory.names()),
+    counted(failuresOf(estate.reads, job, reading.at - CALENDAR_DAYS * DAY, timezone)),
   ]);
   const repositoryId = configured?.storage?.backupRepositoryId;
   const repository = repositoryId ? names.repositories.get(repositoryId) : undefined;
@@ -143,6 +152,9 @@ export const readPoints = async (
 };
 
 const logger = new Logger(PointsReports.name);
+
+/** The points PDF's steps: what is read beside the scan — files, settings, names, failures — and the PDF. */
+const pointsSteps = (progress?: Progress) => new Steps({ read: 'Файлы бэкапов, настройки задания и ошибки машин', pdf: 'PDF' }, progress, { read: 2 });
 
 /** The job's backup files; undefined when Veeam would not give them, which is not none. */
 const filesOf = async (reader: ServerEstate['reader'], backups: readonly string[]): Promise<VeeamBackupFile[] | undefined> => {

@@ -569,7 +569,7 @@ test('the 📄 key asks which report; the VM key offers every server and all of 
   await typed(w, '💻 Все серверы');
   await w.commands.settled();
   const [coming] = w.api.sent();
-  assert.equal(coming.text, ['⏳ <b>Готовлю ВМ все</b>', '▱▱▱▱▱▱▱▱▱▱', '', '▫️ Серверы', '▫️ PDF и Excel'].join('\n'));
+  assert.equal(coming.text, ['⏳ <b>Готовлю ВМ все</b>', '⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜', '', '▫️ Серверы', '▫️ PDF и Excel'].join('\n'));
   // Telegram edits no message a keyboard came under: the menu comes with the files.
   assert.equal(coming.reply_markup, undefined);
   const files = w.api.of('sendDocument');
@@ -616,7 +616,7 @@ test('the message says the steps, how much of them is done, how long it has gone
     waitingText(waiting, steps, 14_200),
     [
       '⏳ <b>Готовлю список ВМ под бэкапом veeam01</b>',
-      '▰▰▰▱▱▱▱▱▱▱',
+      '🟩🟩🟩⬜⬜⬜⬜⬜⬜⬜',
       '',
       '⏳ veeam01: как прошли последние запуски — 40 из 80',
       '✅ Остальные серверы — 4 из 4',
@@ -646,7 +646,7 @@ test('the message is edited as the steps move, not more often than the pace, and
   await pause(60);
   assert.equal(edits.length, 1, edits.join('\n---\n'));
   assert.match(edits[0], /⏳ Серверы — 2 из 3/);
-  assert.match(edits[0], /^⏳ <b>Готовлю ВМ<\/b>\n▰▰▰▰▰▰▱▱▱▱\n/);
+  assert.match(edits[0], /^⏳ <b>Готовлю ВМ<\/b>\n🟩🟩🟩🟩🟩🟩⬜⬜⬜⬜\n/);
   shown.moved([{ text: 'Серверы — 3 из 3', state: 'done' }]);
   await pause(60);
   assert.equal(edits.length, 2);
@@ -754,7 +754,7 @@ test('the steps of the VM report: one server\'s reads counted, the others, the s
   steps.reading({ stage: 'runs', done: 40, of: 80 });
   steps.other(true);
   assert.deepEqual(told.at(-1).slice(0, 2), [
-    { text: 'veeam01: как прошли последние запуски — 40 из 80', state: 'now', part: 0.5 },
+    { text: 'veeam01: как прошли последние запуски — 40 из 80', state: 'now', part: 0.5, weight: 3 },
     { text: 'Остальные серверы, для старых цепочек — 1 из 2 (1 из памяти)', state: 'now', part: 0.5 },
   ]);
   steps.read('veeam01');
@@ -773,7 +773,15 @@ test('the steps of the VM report: one server\'s reads counted, the others, the s
   const every = new MachinesSteps(['veeam01', 'srv-vbr-alm-dc'], []);
   every.begin();
   every.read('veeam01');
-  assert.deepEqual(every.steps()[0], { text: 'Серверы: задания, запуски и точки — 1 из 2 · жду srv-vbr-alm-dc', state: 'now', part: 0.5 });
+  assert.deepEqual(every.steps()[0], { text: 'Серверы: задания, запуски и точки — 1 из 2 · жду srv-vbr-alm-dc', state: 'now', part: 0.5, weight: 3 });
+  // The bar by weight: the server, three of seven, half done; the others, one, done; the sizes, two, and the files, one, to come.
+  const weighed = [
+    { text: 'veeam01', state: 'now', part: 0.5, weight: 3 },
+    { text: 'другие', state: 'done' },
+    { text: 'размеры', state: 'next', weight: 2 },
+    { text: 'PDF', state: 'next' },
+  ];
+  assert.match(waitingText({ what: 'ВМ', steps: [] }, weighed, 2000), /\n🟩🟩🟩⬜⬜⬜⬜⬜⬜⬜\n/);
 });
 
 test('the next report within ten minutes takes the other servers as read, and reads its own server afresh', async () => {
@@ -814,4 +822,19 @@ test('the next report within ten minutes takes the other servers as read, and re
   // Every server: all of them afresh.
   await reports.answer(undefined);
   assert.deepEqual(reads, { veeam01: 3, veeam02: 3 });
+});
+
+test('a report\'s steps: begun, counted as reads come back — failed ones too — and done', async () => {
+  const { Steps, countedReads } = require('../dist/estate/steps');
+  const told = [];
+  const steps = new Steps({ read: 'BAAS: задания, запуски, точки и прокси', pdf: 'PDF' }, (now) => told.push(now));
+  assert.deepEqual(steps.steps.map((step) => step.state), ['next', 'next']);
+  steps.begin('read');
+  const counted = countedReads(3, (done, of) => steps.count('read', done, of));
+  await Promise.allSettled([counted(Promise.resolve(1)), counted(Promise.reject(new Error('no'))), counted(pause(5))]);
+  await pause(1);
+  assert.deepEqual(told.at(-1)[0], { text: 'BAAS: задания, запуски, точки и прокси — 3 из 3', state: 'done', part: 1 });
+  assert.ok(told.some((now) => now[0].text.endsWith('— 2 из 3') && now[0].state === 'now'));
+  steps.begin('pdf');
+  assert.deepEqual(steps.steps.map((step) => step.state), ['done', 'now']);
 });
