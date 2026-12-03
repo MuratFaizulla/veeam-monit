@@ -1,6 +1,5 @@
 import { Progress, Waiting } from '../estate/answer';
 import { escapeHtml } from '../telegram/format';
-import { RichMessage } from '../telegram/rich';
 import { Action, mainKeyboard } from './keyboard';
 import { TelegramFile } from '../telegram/transport.service';
 import { TelegramBotCommand, TelegramChat, TelegramMarkup } from '../telegram/types';
@@ -29,8 +28,8 @@ import { TelegramBotCommand, TelegramChat, TelegramMarkup } from '../telegram/ty
 /** One Answer, rendered: the lines of one message and the Buttons under it. */
 export interface Reply {
   lines: readonly string[];
-  /** What `lines` say, as a rich message, sent in their place where Telegram takes it. */
-  rich?: RichMessage;
+  /** What `lines` say, as a rich message's HTML, sent in their place where Telegram takes it. */
+  rich?: string;
   /** Buttons under the message, or the menu under the input field. */
   markup?: TelegramMarkup;
   /** A file the answer is; `lines` are its caption. */

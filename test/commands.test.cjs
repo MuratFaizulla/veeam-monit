@@ -926,7 +926,7 @@ test('the summary pressed for one is a rich message only its presser sees', asyn
   const { encode } = require('../dist/updates/keyboard');
   const w = world({ TELEGRAM_RICH_MESSAGES: 'true' });
   // The idle answers have no rich form: one is given here.
-  w.commands['estate'].summary = async () => ({ text: 'сводка', rich: { html: '<h3>сводка</h3>' } });
+  w.commands['estate'].summary = async () => ({ text: 'сводка', rich: '<h3>сводка</h3>' });
 
   await pressed(w, encode({ kind: 'summary' }));
 

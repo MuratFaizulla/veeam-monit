@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppConfig } from '../config/configuration';
 import { SEVERITY_TOPIC_COLOR, topicName } from './format';
-import { RichMessage } from './rich';
 import { TelegramStateStore } from './state.store';
 import { outcomeOf, TelegramTransportService } from './transport.service';
 import { NotificationSeverity, TelegramChat, TelegramDestination } from './types';
@@ -129,7 +128,7 @@ export class TelegramTopicsService {
     topic: string | null,
     text: string,
     fixedThread = 0,
-    rich?: RichMessage,
+    rich?: string,
   ): Promise<{ messageId: number; threadId?: number }> {
     const destination =
       fixedThread > 0 && chat.is_forum

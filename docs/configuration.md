@@ -31,7 +31,6 @@ Every setting is made in `.env`; the full list with comments is in [.env.example
 | `TELEGRAM_CREATE_TOPICS` | `true` | Create the topics that are missing. |
 | `TELEGRAM_EPHEMERAL_ANSWERS` | `true` | Answer a pressed button so only whoever pressed it sees the answer: a job's card, the summary, the status. Reports and the menu are said to everybody. See [Commands](commands.md#answers-for-one). `false` says every answer to everybody, as before. |
 | `TELEGRAM_RICH_MESSAGES` | `true` | Send the summary, the alerts and the job card as rich messages, laid out as the PDF reports are: the title with its colour, the verdict set off, sections with tables, a footer. Where Telegram refuses one, the plain message is sent instead. See [Commands](commands.md#rich-messages). `false` sends the plain messages, as before. |
-| `TELEGRAM_RICH_PICTURES` | `true` | Open each rich message with a picture of its head drawn as the PDF reports' first page — Veeam's green band and logo, the verdict in its colour, «Коротко» as tiles — by the Chromium of `REPORT_BROWSER`. Where it cannot be drawn in 15 seconds, or Telegram refuses it, the message goes without it. `false` sends rich messages without pictures. |
 | `TELEGRAM_TIMEZONE` | the server's time zone | IANA zone for the times in messages. In Docker it defaults to `Asia/Qyzylorda`. |
 
 ## Intervals and thresholds
