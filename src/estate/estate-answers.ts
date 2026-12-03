@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { aboutServer, escapeHtml, renderEvent, renderRichEvent } from '../telegram/format';
+import { aboutServer, escapeHtml, renderEvent } from '../telegram/format';
+import { aboutServerRich, renderRichEvent } from '../telegram/rich';
 import { TelegramStateStore } from '../telegram/state.store';
 import { Answer } from './answer';
 import { CalendarReports } from './calendar-reports';
@@ -84,14 +85,15 @@ export class EstateAnswers {
     if (!read.ok) return about(estate, { text: read.message }, this.named);
     const working = await workingOn(estate);
     const summary = summarise(read.jobs, working.byJob, working.unavailable);
-    const event = digestEvent(summary, { now: new Date(), timezone: this.estates.timezone ?? '' });
+    const clock = { now: new Date(), timezone: this.estates.timezone ?? '' };
+    const event = digestEvent(summary, clock);
     return {
       // The very same event the daily message sends, rendered instead of
       // routed, and titled as the daily one is. Two renderings of one set of
       // figures began to differ within a day of existing; there is now
       // nothing that can differ.
       text: renderEvent(this.named ? aboutServer(event, estate.name) : event),
-      rich: renderRichEvent(this.named ? aboutServer(event, estate.name) : event),
+      rich: renderRichEvent(this.named ? aboutServer(event, estate.name) : event, clock),
       // The jobs that are not well are exactly the ones somebody reading this
       // is about to ask about, so the summary offers them rather than making
       // them be typed back in.
@@ -228,6 +230,7 @@ const about = (estate: ServerEstate, answer: Answer, named: boolean): Answer =>
     ? {
         ...answer,
         text: `🖥 <b>${escapeHtml(estate.name)}</b>\n\n${answer.text}`,
+        ...(answer.rich !== undefined ? { rich: aboutServerRich(answer.rich, estate.name) } : {}),
         // A report coming says its server in the message that shows it coming, which replaces the text.
         ...(answer.waiting ? { waiting: { ...answer.waiting, what: `${answer.waiting.what} · ${escapeHtml(estate.name)}` } } : {}),
         server: estate.key,

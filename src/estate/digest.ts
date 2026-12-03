@@ -1,7 +1,8 @@
 import { NotificationEvent } from '../telegram/types';
 import { Job } from '../veeam/estate';
-import { Clock, dateOf } from '../telegram/time';
+import { Clock, dateOf, plural } from '../telegram/time';
 import { escapeHtml } from '../telegram/format';
+import { fold, grid, richDocument, section } from '../telegram/rich';
 import { isDisabled, isRunningNow, WorkingJobs } from './job-state';
 
 /**
@@ -199,14 +200,25 @@ export const digestEvent = (summary: DigestSummary, clock?: Clock): Notification
     ],
   ],
   body: bodyOf(summary, clock),
+  richVerdict: verdictOf(summary),
   richBody: richBodyOf(summary, clock),
 });
 
+/** «2 задания» — a count and the word for it. */
+const jobs = (count: number): string => `${count} ${plural(count, 'задание', 'задания', 'заданий')}`;
+
 /**
- * Rows a rich summary lists before it counts the rest: a rich message holds
- * 500 blocks, a table's rows among them, and nobody reads past this many.
+ * The summary in a sentence, as the reports open: «Критично: 2 задания с
+ * ошибкой, 1 с предупреждением», or that every job is fine.
  */
-const RICH_ROWS = 200;
+const verdictOf = (summary: DigestSummary): string => {
+  if (summary.failed) {
+    const warned = summary.warning ? `, ${summary.warning} с предупреждением` : '';
+    return `🔴 <b>Критично:</b> ${jobs(summary.failed)} с ошибкой${warned}.`;
+  }
+  if (summary.warning) return `🟡 <b>Внимание:</b> ${jobs(summary.warning)} с предупреждением.`;
+  return `🟢 <b>Норма:</b> все задания в порядке.`;
+};
 
 /**
  * The jobs that are not well, as the rich summary shows them: a table of
@@ -214,27 +226,22 @@ const RICH_ROWS = 200;
  * block that is folded, since they are not going to mend themselves tonight
  * and are mostly old news. Said in a line when every job is fine.
  */
-const richBodyOf = (summary: DigestSummary, clock?: Clock): string => {
-  const rowOf = (job: FailingJob): string => {
+const richBodyOf = (summary: DigestSummary, clock?: Clock): string | undefined => {
+  const rowOf = (job: FailingJob): string[] => {
     const at = job.lastRun ? Date.parse(job.lastRun) : NaN;
-    const when = !clock ? '' : Number.isNaN(at) ? 'не запускалось' : dateOf(at, clock);
-    return `<tr><td>${job.result === 'failed' ? '🔴' : '🟡'} ${escapeHtml(job.name)}</td><td align="right">${when}</td></tr>`;
+    const name = `${job.result === 'failed' ? '🔴' : '🟡'} ${escapeHtml(job.name)}`;
+    if (!clock) return [name];
+    return [name, Number.isNaN(at) ? 'не запускалось' : dateOf(at, clock)];
   };
-  const tableOf = (jobs: FailingJob[]): string => {
-    const shown = jobs.slice(0, RICH_ROWS);
-    const head = clock ? '<tr><th>Задание</th><th>Последний запуск</th></tr>' : '';
-    const rest = jobs.length - shown.length;
-    return `<table striped compact>${head}${shown.map(rowOf).join('')}</table>${rest > 0 ? `\n<p>…и ещё ${rest}</p>` : ''}`;
-  };
+  const tableOf = (jobs: FailingJob[]): string => grid(clock ? ['Задание', 'Последний запуск'] : [], jobs.map(rowOf));
   const planned = summary.failing.filter((job) => job.planned);
   const unplanned = summary.failing.filter((job) => !job.planned);
-  if (!planned.length && !unplanned.length) return '<p>🟢 Все задания в порядке.</p>';
-  return [
-    ...(planned.length ? ['<h4>Не в порядке</h4>', tableOf(planned)] : []),
-    ...(unplanned.length
-      ? [`<details><summary>${UNPLANNED.replace(/:$/, '')} — ${unplanned.length}</summary>${tableOf(unplanned)}</details>`]
-      : []),
-  ].join('\n');
+  if (!planned.length && !unplanned.length) return undefined;
+  return richDocument([
+    planned.length > 0 && section('Не в порядке'),
+    planned.length > 0 && tableOf(planned),
+    unplanned.length > 0 && fold(`${UNPLANNED.replace(/:$/, '')} — ${unplanned.length}`, tableOf(unplanned)),
+  ]);
 };
 
 /**

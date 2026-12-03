@@ -13,7 +13,7 @@ import { BackupEvidenceService } from './backup-evidence.service';
 import { addressable, summarise } from './digest';
 import { isBadResult, isDisabled } from './job-state';
 import { JobChoice, jobChoicesOf, PointsChoice, pointsChoicesOf } from './job-choices';
-import { JobCard, machinesOf, matchJob, renderChoices, renderJobCard, settingsOf } from './job-card';
+import { JobCard, machinesOf, matchJob, renderChoices, renderJobCard, renderRichJobCard, settingsOf } from './job-card';
 import { FailedObject, JobReads, JobSession, RECENT_SESSIONS } from './job-reads';
 import { assessProtection, standingsOf, thresholdsOf } from './job-standing';
 
@@ -104,10 +104,9 @@ export class JobQueryService {
   }
 
   private async cardAnswer(job: Job): Promise<Answer> {
-    return {
-      text: renderJobCard(await this.cardFor(job), this.clock()),
-      jobId: job.id,
-    };
+    const card = await this.cardFor(job);
+    const clock = this.clock();
+    return { text: renderJobCard(card, clock), rich: renderRichJobCard(card, clock), jobId: job.id };
   }
 
   /**

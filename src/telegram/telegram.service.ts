@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppConfig } from '../config/configuration';
 import { EventCooldowns } from './cooldowns';
-import { renderEvent, renderRichEvent } from './format';
+import { renderEvent } from './format';
+import { renderRichEvent } from './rich';
 import { TelegramRoutingService } from './routing.service';
 import { TelegramStateStore } from './state.store';
 import { outcomeOf, TelegramTransportService } from './transport.service';
@@ -128,7 +129,7 @@ export class TelegramService {
     if (!this.transport.enabled) return report('transport-disabled');
 
     const text = renderEvent(event);
-    const rich = renderRichEvent(event);
+    const rich = renderRichEvent(event, { now: new Date(), timezone: this.config.timezone });
     const chats = this.store
       .chats()
       .filter(([id]) => !decision.chatId || decision.chatId === id);

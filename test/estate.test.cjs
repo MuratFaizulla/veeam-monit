@@ -1020,7 +1020,7 @@ test('a job\'s points are read when asked: its backup files once, the machines o
 });
 
 /* ------------------------------------------------------------------ *
- * The Summary as a rich message (Bot API 10.1)
+ * The Summary as a rich message (Bot API 10.1) — how it is laid out is in rich.test.cjs
  * ------------------------------------------------------------------ */
 
 const richSummary = () => {
@@ -1028,58 +1028,10 @@ const richSummary = () => {
   const { jobOf } = require('../dist/veeam/estate');
   const jobs = [
     { id: '1', name: 'Old', status: 'Stopped', lastResult: 'Failed', lastRun: '2026-09-16T10:03:45+05:00' },
-    { id: '2', name: 'Nightly <SQL> & co', status: 'Stopped', lastResult: 'Failed', lastRun: '2026-11-11T23:49:35+05:00', nextRun: '2026-11-12T21:00:00+05:00' },
-    { id: '3', name: 'Warned', status: 'Stopped', lastResult: 'Warning', lastRun: '2026-11-10T19:00:23+05:00', nextRun: '2026-11-13T19:00:00+05:00' },
-    { id: '4', name: 'Files', status: 'Stopped', lastResult: 'Success', nextRun: '2026-11-13T19:00:00+05:00' },
+    { id: '2', name: 'Files', status: 'Stopped', lastResult: 'Success', nextRun: '2026-11-13T19:00:00+05:00' },
   ].map(jobOf);
-  const clock = { now: new Date('2026-11-12T05:00:00Z'), timezone: 'Asia/Almaty' };
-  return digestEvent(summarise(jobs, new Set()), clock);
+  return digestEvent(summarise(jobs, new Set()), { now: new Date('2026-11-12T05:00:00Z'), timezone: 'Asia/Almaty' });
 };
-
-test('the rich summary is a heading, a table of figures and a table of the jobs not well', () => {
-  const { renderRichEvent } = require('../dist/telegram/format');
-
-  const rich = renderRichEvent(richSummary());
-
-  assert.match(rich, /^<h3>🔴 Veeam: сводка по заданиям<\/h3>\n/);
-  assert.match(rich, /<table bordered striped compact><tr><td>Всего заданий<\/td><td align="right"><b>4<\/b><\/td><\/tr>/);
-  assert.match(rich, /<tr><td>С ошибкой<\/td><td align="right"><b>2<\/b><\/td><\/tr>/);
-  // The ones with a next run first, each with the day it last ran, the name escaped.
-  assert.match(rich, /<h4>Не в порядке<\/h4>\n<table striped compact><tr><th>Задание<\/th><th>Последний запуск<\/th><\/tr><tr><td>🔴 Nightly &lt;SQL&gt; &amp; co<\/td><td align="right">11\.11<\/td><\/tr><tr><td>🟡 Warned<\/td><td align="right">10\.11<\/td><\/tr><\/table>/);
-  // The one with none folded away, counted on its fold.
-  assert.match(rich, /<details><summary>Следующего запуска нет — 1<\/summary><table striped compact>.*🔴 Old<\/td><td align="right">16\.09<\/td>.*<\/details>$/s);
-});
-
-test('a rich summary of a server where all is well says so in a line', () => {
-  const { summarise, digestEvent } = require('../dist/estate/digest');
-  const { renderRichEvent } = require('../dist/telegram/format');
-  const { jobOf } = require('../dist/veeam/estate');
-
-  const rich = renderRichEvent(digestEvent(summarise([jobOf({ id: '1', name: 'Files', status: 'Stopped', lastResult: 'Success' })], new Set())));
-
-  assert.match(rich, /^<h3>🟢 /);
-  assert.match(rich, /<p>🟢 Все задания в порядке\.<\/p>$/);
-  assert.doesNotMatch(rich, /Не в порядке|<details>/);
-});
-
-test('a rich summary lists 200 jobs and counts the rest, inside what a rich message holds', () => {
-  const { summarise, digestEvent } = require('../dist/estate/digest');
-  const { renderRichEvent } = require('../dist/telegram/format');
-  const { jobOf } = require('../dist/veeam/estate');
-  const jobs = Array.from({ length: 250 }, (_, at) =>
-    jobOf({ id: String(at), name: `CUST_${String(at).padStart(3, '0')}`, status: 'Stopped', lastResult: 'Failed', nextRun: '2026-11-13T19:00:00+05:00' }));
-
-  const rich = renderRichEvent(digestEvent(summarise(jobs, new Set())));
-
-  assert.equal((rich.match(/<tr><td>🔴 CUST_/g) ?? []).length, 200);
-  assert.match(rich, /<p>…и ещё 50<\/p>/);
-  assert.ok(rich.length < 32_768);
-});
-
-test('an event with no rich form has none: an alert stays as it is', () => {
-  const { renderRichEvent } = require('../dist/telegram/format');
-  assert.equal(renderRichEvent({ kind: 'job', severity: 'critical', title: 'OPS_SQL — failed', lines: ['x'] }), undefined);
-});
 
 test('/digest is sent as a rich message, and the plain summary where Telegram refuses one', async () => {
   const send = async (handlers) => {
@@ -1093,7 +1045,7 @@ test('/digest is sent as a rich message, and the plain summary where Telegram re
 
   const taken = await send({});
   const [rich] = taken.api.of('sendRichMessage');
-  assert.match(rich.rich_message.html, /^<h3>🔴 Veeam: сводка по заданиям<\/h3>/);
+  assert.match(rich.rich_message.html, /^<h2>🔴 Veeam: сводка по заданиям<\/h2>/);
   assert.match(rich.rich_message.html, /🔴 SQL Daily/);
   assert.equal(rich.rich_message.skip_entity_detection, true);
   // Its Buttons, the jobs not well among them, come with it.
@@ -1107,15 +1059,13 @@ test('/digest is sent as a rich message, and the plain summary where Telegram re
   assert.ok(plain.reply_markup.inline_keyboard.flat().some((button) => button.text === 'SQL Daily'));
 });
 
-test('the daily summary goes to its topic as a rich message; an alert does not', async () => {
+test('the daily summary goes to its topic as a rich message', async () => {
   const w = world({ TELEGRAM_RICH_MESSAGES: 'true' });
 
   await w.service.notify(richSummary());
-  await w.service.notify({ kind: 'job', severity: 'critical', subject: 'OPS_SQL', title: 'OPS_SQL — failed', lines: ['x'] });
 
   const [rich] = w.api.of('sendRichMessage');
   assert.ok(rich.message_thread_id > 0, 'в тему');
-  assert.match(rich.rich_message.html, /<h3>🔴 Veeam: сводка/);
-  assert.equal(w.api.sent().length, 1, 'оповещение — обычным сообщением');
-  assert.match(w.api.sent()[0].text, /OPS_SQL — failed/);
+  assert.match(rich.rich_message.html, /^<h2>🔴 Veeam: сводка/);
+  assert.equal(w.api.sent().length, 0);
 });

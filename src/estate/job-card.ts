@@ -1,4 +1,5 @@
 import { escapeHtml } from '../telegram/format';
+import { facts, fold, footer, grid, head, paragraph, richDocument, section, verdict } from '../telegram/rich';
 import { dayOf, duration, Clock, everyLabel, momentOf, plural, stampOf } from '../telegram/time';
 import { chainWords, jobTypeWord, rateWords, resultWord, sizeWords } from '../telegram/words';
 import { Job } from '../veeam/estate';
@@ -444,6 +445,203 @@ export const renderJobCard = (card: JobCard, clock: Clock): string => {
   return lines.join('\n');
 };
 
+/** Rows the rich card lists before counting the rest: it holds more than a plain message. */
+const RICH_FAILURES_SHOWN = 20;
+const RICH_RUNS_SHOWN = 10;
+const RICH_MACHINES_SHOWN = 100;
+
+/** "Ошибка", "Успешно" — the result as the card's first word says it. */
+const resultTitle = (result: string): string => {
+  const word = resultWord(result) ?? 'нет данных';
+  return word.charAt(0).toUpperCase() + word.slice(1);
+};
+
+/**
+ * The Job card as a rich message, in the reports' look: the job and its
+ * result, what it is, the verdict set off — running now, or why the last run
+ * went wrong — then «Коротко», what did not go through, how fast the last run
+ * went, the last runs, the restore points, and folded away the settings and
+ * the machines. It says what `renderJobCard` says, laid out.
+ */
+export const renderRichJobCard = (card: JobCard, clock: Clock): string => {
+  const newest = card.sessions[0];
+  const inFlight = Boolean(newest && !newest.endedAt);
+  const icon = inFlight ? '▶️' : iconOf(card.lastResult);
+  const bad = card.lastResult === 'failed' || card.lastResult === 'warning';
+
+  const meta = [
+    inFlight ? '<b>Выполняется</b>' : `<b>${escapeHtml(resultTitle(card.lastResult))}</b>`,
+    escapeHtml(jobTypeWord(card.type) ?? ''),
+    card.objects === undefined ? undefined : `${card.objects} ${plural(card.objects, 'объект', 'объекта', 'объектов')}`,
+    card.disabled ? '⚠️ выключено в Veeam' : undefined,
+  ];
+
+  const running = inFlight
+    ? verdict(
+        `▶️ <b>Выполняется сейчас</b>${newest.percent === undefined ? '' : ` — ${newest.percent}%`}` +
+          (agoOf(newest.startedAt, clock.now) ? ` · начато ${agoOf(newest.startedAt, clock.now)}` : ''),
+      )
+    : undefined;
+
+  // Why the last run went wrong: Veeam's own reason where no machine is named,
+  // else how many machines did not go through — the table under it says which.
+  const failedCount = card.failedObjects.filter((object) => object.result === 'failed').length;
+  const warnedCount = card.failedObjects.length - failedCount;
+  const why =
+    card.failedObjects.length > 0
+      ? [
+          failedCount ? `${plural(failedCount, 'не прошла', 'не прошли', 'не прошли')} ${failedCount} ${plural(failedCount, 'машина', 'машины', 'машин')}` : '',
+          warnedCount ? `${warnedCount} с предупреждением` : '',
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : newest?.message
+        ? escapeHtml(clip(oneLine(newest.message), REASON_SHOWN))
+        : '';
+  const streak = card.failures && card.failures > 1 ? ` · неудачных подряд: ${card.failures}` : '';
+  const wrong =
+    bad && !(inFlight && card.lastResult === 'none')
+      ? verdict(`${iconOf(card.lastResult)} <b>${escapeHtml(resultTitle(card.lastResult))}:</b> ${why || 'Veeam не сказал почему'}${streak}`)
+      : undefined;
+
+  const depth = card.depth;
+  // The result is said above, in the line under the title and set off; the figures are what follows it.
+  const short = facts([
+    ['Запуск', whenOf(card.lastRun, clock)],
+    ['Длительность', newest && !inFlight ? spanOf(newest) : undefined],
+    ['Следующий запуск', card.nextRun ? dayOf(card.nextRun, clock) : undefined],
+    ['Точки', depth ? `${depth.runs} ${plural(depth.runs, 'запуск', 'запуска', 'запусков')} · новейшая ${momentOf(depth.newest, clock)}` : undefined],
+  ]);
+
+  const failed =
+    card.failedObjects.length > 0
+      ? richDocument([
+          section('Что не прошло'),
+          grid(
+            ['Машина', 'Что сказал Veeam'],
+            [
+              ...card.failedObjects
+                .slice(0, RICH_FAILURES_SHOWN)
+                .map((object) => [
+                  `${iconOf(object.result ?? '')} <b>${escapeHtml(object.name)}</b>`,
+                  object.message ? escapeHtml(clip(oneLine(object.message), REASON_SHOWN)) : '—',
+                ]),
+              ...(card.failedObjects.length > RICH_FAILURES_SHOWN ? [[`<i>…и ещё ${card.failedObjects.length - RICH_FAILURES_SHOWN}</i>`]] : []),
+            ],
+          ),
+        ])
+      : undefined;
+
+  const speed = card.speed ? speedFacts(card.speed, clock) : undefined;
+  const fast = speed
+    ? richDocument([
+        section(`Скорость запуска ${speed.at}`),
+        facts([
+          ['Объём', speed.summary],
+          ['Узкое место', speed.bottleneck],
+          ['Загрузка', speed.load],
+          ['Чтение', speed.reading],
+          ['Запись', speed.writing],
+          ['Дольше всех', speed.slowest],
+        ]),
+      ])
+    : undefined;
+
+  // Runs, as the plain card counts them: a run cut short by the read is left out unless it is the only one.
+  const runs = runsOf(card.sessions.filter((session) => session.endedAt), card.retryWindowMs);
+  const finished = card.sessionsCut && runs.length > 1 ? runs.slice(0, -1) : runs;
+  const history =
+    finished.length > 0
+      ? richDocument([
+          section('Последние запуски'),
+          grid(
+            ['Итог', 'Начало', 'Шёл', 'Попыток'],
+            finished.slice(0, RICH_RUNS_SHOWN).flatMap((run) => {
+              const first = run.attempts[run.attempts.length - 1];
+              const last = run.attempts[0];
+              const row = [
+                `${iconOf(run.result)} ${escapeHtml(resultTitle(run.result))}`,
+                stampOfIso(first.startedAt, clock) ?? '—',
+                spanOf({ startedAt: first.startedAt, endedAt: last.endedAt }) ?? '—',
+                String(run.attempts.length),
+              ];
+              const reason = isBadResult(run.result) && last.message ? [[`<i>${escapeHtml(clip(oneLine(last.message), MESSAGE_SHOWN))}</i>`]] : [];
+              return [row, ...reason];
+            }),
+          ),
+        ])
+      : undefined;
+
+  const cadence = cadenceLabel(card.cadenceDays);
+  const points = richDocument([
+    section('Точки восстановления'),
+    depth
+      ? facts([
+          ['Запусков в хранении', String(depth.runs)],
+          ['Точек', String(depth.points)],
+          ['Машин', String(depth.machines)],
+          ['Новейшая', momentOf(depth.newest, clock)],
+          ['Старейшая', momentOf(depth.oldest, clock)],
+          ['Цепочка', depth.chain ? chainWords(depth.runs, depth.chain, clock) : undefined],
+          ['Периодичность', cadence],
+        ])
+      : card.pointsElsewhere && !card.pointsUnavailable
+        ? richDocument([
+            paragraph('Точки заданий этого типа Veeam хранит отдельно; защищённость видна по успешным запускам.'),
+            facts([['Периодичность', cadence]]),
+          ])
+        : paragraph(escapeHtml(card.pointsUnavailable ?? 'У задания нет ни одной точки восстановления.')),
+  ]);
+
+  const settings = card.settings
+    ? fold(
+        '⚙️ Настройки',
+        facts([
+          ['Расписание', card.settings.schedule],
+          ['Повтор при ошибке', card.settings.retry],
+          ['Репозиторий', card.settings.repository],
+          ['Прокси', card.settings.proxies],
+          ['Хранение', card.settings.retention],
+          ['Режим', card.settings.mode],
+        ]),
+      )
+    : undefined;
+
+  const machines =
+    card.machines.length > 0
+      ? fold(
+          `💻 Машины (${card.machines.length})`,
+          richDocument([
+            grid(
+              ['Машина', 'Размер', 'Хост'],
+              [
+                ...card.machines
+                  .slice(0, RICH_MACHINES_SHOWN)
+                  .map((machine) => [escapeHtml(machine.name), escapeHtml(machine.size ?? '—'), escapeHtml(machine.hostName ?? '—')]),
+                ...(card.machines.length > RICH_MACHINES_SHOWN ? [[`<i>…и ещё ${card.machines.length - RICH_MACHINES_SHOWN}</i>`]] : []),
+              ],
+            ),
+            card.excluded > 0 ? paragraph(`<i>исключено из задания: ${card.excluded}</i>`) : undefined,
+          ]),
+        )
+      : undefined;
+
+  return richDocument([
+    head(icon, card.name, meta),
+    running,
+    wrong,
+    section('Коротко'),
+    short,
+    failed,
+    fast,
+    history,
+    points,
+    settings,
+    machines,
+    footer('карточка задания', clock),
+  ]);
+};
+
 /* ------------------------------------------------------------------ *
  * How fast the last run went
  * ------------------------------------------------------------------ */
@@ -484,8 +682,30 @@ const PROXIES_SHOWN = 4;
  * the whole job ran into the morning.
  */
 const speedLines = (speed: RunSpeed, clock: Clock): string[] => {
-  const lines = [`<b>⚡ Скорость запуска ${momentOf(speed.startedAt, clock)}</b>`];
+  const facts = speedFacts(speed, clock);
+  return [
+    `<b>⚡ Скорость запуска ${facts.at}</b>`,
+    facts.summary,
+    facts.bottleneck && `Узкое место: ${facts.bottleneck}`,
+    facts.load && `Загрузка: ${facts.load}`,
+    facts.reading && `Чтение: ${facts.reading}`,
+    facts.writing && `Запись: ${facts.writing}`,
+    facts.slowest && `Дольше всех: ${facts.slowest}`,
+  ].filter((line): line is string => Boolean(line));
+};
 
+/** What `speedLines` says, part by part, as HTML: the plain card writes it as lines, the rich one as a table. */
+interface SpeedFacts {
+  at: string;
+  summary?: string;
+  bottleneck?: string;
+  load?: string;
+  reading?: string;
+  writing?: string;
+  slowest?: string;
+}
+
+const speedFacts = (speed: RunSpeed, clock: Clock): SpeedFacts => {
   const kind =
     speed.fulls > 0 && speed.increments > 0
       ? `Full у ${speed.fulls} ВМ, инкремент у ${speed.increments}`
@@ -503,32 +723,30 @@ const speedLines = (speed: RunSpeed, clock: Clock): string[] => {
         : undefined;
   const sent = speed.transferred === undefined ? undefined : `передано ${sizeWords(speed.transferred)}`;
   const summary = [kind, volume, sent].filter((part): part is string => part !== undefined).join(' · ');
-  if (summary) lines.push(summary.charAt(0).toUpperCase() + summary.slice(1));
-
   const { load, bottleneck } = speed;
-  if (bottleneck) {
-    const busy = load ? ` ${load[bottleneck]}%` : '';
-    lines.push(`Узкое место: <b>${STAGE_NAMES[bottleneck]}${busy}</b> — ${STAGE_WORDS[bottleneck]}`);
-  }
-  if (load) {
-    const stages = (Object.keys(STAGE_NAMES) as Stage[]).map((stage) => `${STAGE_NAMES[stage]} ${load[stage]}%`);
-    lines.push(`Загрузка: ${stages.join(' · ')}`);
-  }
-
-  const reading = readingWords(speed);
-  if (reading) lines.push(reading);
-  if (speed.gateways.length > 0) lines.push(`Запись: через шлюз ${escapeHtml(speed.gateways.join(', '))}`);
-
-  if (speed.machines > 1 && speed.slowest.length > 0) {
-    const slowest = speed.slowest
-      .slice(0, SLOWEST_SHOWN)
-      .map((machine) => `${escapeHtml(machine.name)} — ${duration(machine.ms)}`);
-    lines.push(`Дольше всех: ${slowest.join(' · ')}`);
-  }
-  return lines;
+  return {
+    at: momentOf(speed.startedAt, clock),
+    ...(summary ? { summary: summary.charAt(0).toUpperCase() + summary.slice(1) } : {}),
+    ...(bottleneck
+      ? { bottleneck: `<b>${STAGE_NAMES[bottleneck]}${load ? ` ${load[bottleneck]}%` : ''}</b> — ${STAGE_WORDS[bottleneck]}` }
+      : {}),
+    ...(load
+      ? { load: (Object.keys(STAGE_NAMES) as Stage[]).map((stage) => `${STAGE_NAMES[stage]} ${load[stage]}%`).join(' · ') }
+      : {}),
+    ...(readingWords(speed) ? { reading: readingWords(speed) } : {}),
+    ...(speed.gateways.length > 0 ? { writing: `через шлюз ${escapeHtml(speed.gateways.join(', '))}` } : {}),
+    ...(speed.machines > 1 && speed.slowest.length > 0
+      ? {
+          slowest: speed.slowest
+            .slice(0, SLOWEST_SHOWN)
+            .map((machine) => `${escapeHtml(machine.name)} — ${duration(machine.ms)}`)
+            .join(' · '),
+        }
+      : {}),
+  };
 };
 
-/** "Чтение: NBD (по сети через ESXi), прокси 192.0.2.24–27", or nothing when no disk was named. */
+/** "NBD (по сети через ESXi), прокси 192.0.2.24–27", or nothing when no disk was named. */
 const readingWords = (speed: RunSpeed): string | undefined => {
   const modes = [...speed.modes.entries()].sort((a, b) => b[1] - a[1]);
   const word = (mode: string): string => MODE_WORDS[mode] ?? mode.toUpperCase();
@@ -541,7 +759,7 @@ const readingWords = (speed: RunSpeed): string | undefined => {
   if (parts.length === 0) return undefined;
   // Said, because "NBD" read off the thirty longest machines is not every machine.
   const partial = speed.logged < speed.machines ? ` <i>(по ${speed.logged} самым долгим ВМ из ${speed.machines})</i>` : '';
-  return `Чтение: ${parts.join(', ')}${partial}`;
+  return `${parts.join(', ')}${partial}`;
 };
 
 /** "192.0.2.20–22, 24, VMware Backup Proxy (сам сервер Veeam)": addresses of one network folded together. */

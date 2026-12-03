@@ -6,6 +6,7 @@ import { RunStanding, standingOf } from '../estate/runs';
 import { ServerEstate } from '../estate/server-estates';
 import { JobMemory, RetryingRun } from '../telegram/job-memory';
 import { escapeHtml } from '../telegram/format';
+import { grid, paragraph, richDocument, section } from '../telegram/rich';
 import { Clock, dayOfEn, durationEn } from '../telegram/time';
 import { NotificationEvent, NotificationSeverity } from '../telegram/types';
 import { jobTypeWordEn } from '../telegram/words';
@@ -160,6 +161,11 @@ export class JobAlerts {
       subject: job.name,
       title: `${job.name}${labelOf(run, attempt, objects)} — ${outcome}`,
       lines,
+      // The same, as a rich message: the details under the title, what
+      // happens next set off as the verdict, the machines as a table.
+      ...(details ? { richMeta: [escapeHtml(details)] } : {}),
+      ...(next ? { richVerdict: next } : {}),
+      richBody: recovery ? '' : machinesRich(objects, attempt?.message),
       // One message per job per transition; the cooldown only guards against a
       // job flapping between two results within the window.
       dedupeKey: `job:${job.id}:${result}${final ? ':final' : ''}`,
@@ -307,6 +313,33 @@ export const machineLines = (objects: FailedObject[], message?: string): string[
   const fine = objects.length - failed.length - warned.length;
   if (fine > 0) lines.push(`✅ ${fine} other ${fine === 1 ? 'machine' : 'machines'} — no errors`);
   return lines;
+};
+
+/** Machines a rich alert lists before it counts the rest: a table holds more than a plain message's lines. */
+const OBJECTS_SHOWN_RICH = 20;
+
+/**
+ * The machines that went wrong as the rich alert lays them out: a table of
+ * machine and why in Veeam's words, the failed first, the rest counted under
+ * it; or the session's own message when Veeam named no machine.
+ */
+export const machinesRich = (objects: FailedObject[], message?: string): string => {
+  const failed = objects.filter((object) => object.result === 'failed');
+  const warned = objects.filter((object) => object.result === 'warning');
+  if (failed.length + warned.length === 0) return message ? paragraph(escapeHtml(clip(message))) : '';
+
+  const rows: string[][] = [];
+  const list = (icon: string, which: FailedObject[], more: string): void => {
+    for (const object of which.slice(0, OBJECTS_SHOWN_RICH)) {
+      rows.push([`${icon} <b>${escapeHtml(object.name)}</b>`, object.message ? escapeHtml(clip(object.message)) : '—']);
+    }
+    if (which.length > OBJECTS_SHOWN_RICH) rows.push([`<i>… and ${which.length - OBJECTS_SHOWN_RICH} more ${more}</i>`]);
+  };
+  list('❌', failed, 'failed');
+  list('⚠️', warned, 'with warnings');
+  const fine = objects.length - failed.length - warned.length;
+  if (fine > 0) rows.push([`✅ ${fine} other ${fine === 1 ? 'machine' : 'machines'} — no errors`]);
+  return richDocument([section('Machines'), grid(['Machine', 'What Veeam said'], rows)]);
 };
 
 /**
