@@ -720,11 +720,13 @@ const findingsOf = (report: MachinesReport): MachinesFinding[] => {
       text: report.every ? 'Если ВМ есть в списке выше — её бэкапит другое задание.' : 'Если ВМ переехали на другой сервер, это видно в отчёте «Все серверы».',
     });
   }
+  // Five at most: three jobs in trouble, then a machine backed up twice every night — which
+  // three failing jobs must not push off — then the old chains, then the rest.
   const crit = found.filter((finding) => finding.status === 'crit');
-  const warn = found.filter((finding) => finding.status === 'warn');
-  const info = found.filter((finding) => finding.status === 'ok');
-  const problems = [...crit, ...warn].slice(0, Math.max(3, 5 - info.length));
-  return [...problems, ...info].slice(0, 5);
+  const doubles = found.filter((finding) => finding.status === 'warn' && finding.title.includes('в двух заданиях'));
+  const warn = found.filter((finding) => finding.status === 'warn' && !doubles.includes(finding));
+  const [chains, ...info] = found.filter((finding) => finding.status === 'ok');
+  return [...crit.slice(0, 3), ...doubles, ...(chains ? [chains] : []), ...warn, ...crit.slice(3), ...info].slice(0, 5);
 };
 
 const verdictOf = (report: MachinesReport): MachinesReport['verdict'] => {
