@@ -95,13 +95,13 @@ test('each machine stands by its own run and its newest point: fresh, failed, mi
   assert.equal(report.jobs, 5);
 
   // Two scheduled backups of one machine are a double; a replica beside a backup is not.
-  assert.deepEqual(report.twice, [{ vm: 'web01', vcenter: 'vc01.example.kz', jobs: ['WEB_daily', 'WEB_second'] }]);
+  assert.deepEqual(report.twice, [{ vm: 'web01', vcenter: 'vc01.example.kz', jobs: ['WEB_daily', 'WEB_second'], manual: false }]);
   assert.deepEqual(report.disabled, [{ server: 'veeam01', job: 'OLD_disabled', machines: ['gone01'], note: 'Заявка #40816339, хранить до 01.03.2027' }]);
 
   assert.equal(report.verdict.status, 'crit');
   assert.equal(report.findings[0].status, 'crit');
   assert.match(report.findings[0].title, /^WEB_daily: 1 ВМ с ошибкой$/);
-  assert.ok(report.findings.some((finding) => /в двух заданиях/.test(finding.title)));
+  assert.ok(report.findings.some((finding) => /в двух заданиях по расписанию/.test(finding.title)));
 });
 
 test('a vCloud run\'s task for the vApp is not a machine, and two jobs taking different machines of one vApp are not a double', () => {
@@ -125,6 +125,23 @@ test('a vCloud run\'s task for the vApp is not a machine, and two jobs taking di
     'CLT_AIFC_production:aifc-app', 'CLT_AIFC_production:aifc-db', 'CLT_AIFC_production_1C:aifc-1c', 'CLT_KHC_org:khc-db', 'CLT_KHC_whole:khc-web',
   ]);
   assert.deepEqual(report.twice, []);
+});
+
+test('a machine also in a job run by hand is shown in the doubles, marked, and not called a problem', () => {
+  // REMS-DACA01 on veeam01ast01: TTC_ASUEDT_REMS_DBS03 on weekdays, and a job left to start by hand.
+  const server = veeam01();
+  server.jobs = [
+    backupJob('j1', 'TTC_ASUEDT_REMS_DBS03', { includes: [include('REMS-DACA01')], tasks: [{ name: 'REMS-DACA01', result: 'success' }] }),
+    backupJob('j2', 'TTC_ASUEDT_REMS_DACA01', { manual: true, schedule: 'только вручную', includes: [include('REMS-DACA01')], lastRun: undefined, dueSince: undefined }),
+    backupJob('j3', 'TEST_one', { manual: true, includes: [include('lab01')] }),
+    backupJob('j4', 'TEST_two', { manual: true, includes: [include('lab01')] }),
+  ];
+  server.backups = [{ id: 'b1', name: 'TTC_ASUEDT_REMS_DBS03', jobId: 'j1', repositoryId: 'rA', points: points('REMS-DACA01', 11) }];
+  const report = machinesReportOf({ at: AT, servers: [server], scope: ['veeam01'] });
+  // Two jobs run by hand are nobody's double backup.
+  assert.deepEqual(report.twice, [{ vm: 'REMS-DACA01', vcenter: 'vc01.example.kz', jobs: ['TTC_ASUEDT_REMS_DBS03', 'TTC_ASUEDT_REMS_DACA01 (вручную)'], manual: true }]);
+  assert.ok(!report.findings.some((finding) => /в двух заданиях/.test(finding.title)));
+  assert.match(machinesReportPage(report, TZ), /ВМ в двух заданиях <small>— 1, из них 1 — второе задание ручное/);
 });
 
 test('a run due by the schedule that never came leaves every point of the job late', () => {
