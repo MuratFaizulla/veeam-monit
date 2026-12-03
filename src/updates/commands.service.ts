@@ -68,9 +68,6 @@ const readKey = (what: string, chat?: TelegramChat): string => `command:read:${c
  */
 const EPHEMERAL_WINDOW_MS = 14_000;
 
-/** The person who sent `message`: not an anonymous admin, whom Telegram names as its own bot, nor any bot. */
-const personOf = (message: TelegramMessage): number | undefined => (message.from && !message.from.is_bot ? message.from.id : undefined);
-
 /** What somebody setting the bot up types to learn the chat's id. */
 const SETUP_WORDS = ['/chatid', '/start', '/status'];
 
@@ -153,7 +150,7 @@ export class TelegramCommandsService implements Answers {
     // had been typed.
     const key = menuPressed(text, this.monitor.servers());
     if (key) {
-      const asked: Asked = { chat: message.chat, argument: '', messageId: message.message_id, who: personOf(message) };
+      const asked: Asked = { chat: message.chat, argument: '', messageId: message.message_id };
       await this.respond(asked, await this.keyed(key, asked));
       return;
     }
@@ -171,7 +168,6 @@ export class TelegramCommandsService implements Answers {
       chat: message.chat,
       argument: gap === -1 ? '' : text.slice(gap + 1).trim(),
       messageId: message.message_id,
-      who: personOf(message),
     };
     await this.respond(asked, await command.answer(this, asked));
   }
@@ -179,30 +175,20 @@ export class TelegramCommandsService implements Answers {
   /**
    * Says `reply` in General, and when it says more is coming, makes that and
    * says it too — not waited for, so the next Update is answered meanwhile.
-   *
-   * A report goes to whoever asked for it alone, where Telegram takes that:
-   * the message saying it is coming, its steps, and the files. Where it does
-   * not — the bot is no administrator, the asker an anonymous one — it goes to
-   * everybody, as it did before.
    */
   private async respond(asked: Asked, reply: Reply, released?: () => Promise<void>): Promise<void> {
     const where = this.whereAnswered(asked);
-    const receiver = reply.later && this.config.ephemeralReports ? asked.who : undefined;
-    const fresh = asked.press && Date.now() - asked.press.at <= EPHEMERAL_WINDOW_MS ? asked.press.id : undefined;
-    const alone = receiver === undefined ? undefined : await this.general.whisper(where, reply, receiver, fresh);
-    const said = alone ?? (await this.general.say(where, reply, asked.messageId));
+    const said = await this.general.say(where, reply, asked.messageId);
     if (!reply.later) return;
     // The message that says it is coming, kept saying how far it has got.
-    const edit =
-      alone !== undefined && receiver !== undefined
-        ? (text: string) => this.editedAlone(where.chatId, receiver, alone, text)
-        : (text: string) => this.edited(where.chatId, said ?? 0, text);
-    const shown = reply.waiting && said !== undefined ? new WaitingMessage(reply.waiting, edit) : undefined;
+    const shown =
+      reply.waiting && said !== undefined
+        ? new WaitingMessage(reply.waiting, (text) => this.edited(where.chatId, said, text))
+        : undefined;
     const following: Promise<void> = reply
       .later(shown ? (steps) => shown.moved(steps) : () => undefined)
       .then(async (next) => {
-        const whispered = alone !== undefined && receiver !== undefined ? await this.general.whisper(where, next, receiver) : undefined;
-        const sent = whispered ?? (await this.general.say(where, next, asked.messageId));
+        const sent = await this.general.say(where, next, asked.messageId);
         const ending: Ending = sent === undefined ? 'unsent' : next.document ? 'sent' : 'failed';
         await shown?.ended(ending);
       })
@@ -280,7 +266,7 @@ export class TelegramCommandsService implements Answers {
     const action = decode(query.data);
     if (!action) return;
 
-    const asked: Asked = { chat: message.chat, argument: '', who: query.from?.id, press: { id: query.id, at } };
+    const asked: Asked = { chat: message.chat, argument: '' };
     const answer = await this.act(action, asked);
     if (!answer) return;
     if (answer.later) return this.respond(asked, answer, await this.held(query, message));
@@ -594,19 +580,6 @@ export class TelegramCommandsService implements Answers {
       return { lines: [waitingText(answer.waiting, answer.waiting.steps, 0)], waiting: answer.waiting, later: this.sending(asked, answer.later, menu) };
     }
     return { lines: [answer.text], ...(menu ? { markup: menu } : {}), later: this.sending(asked, answer.later) };
-  }
-
-  /** Edits one message of the bot's that only `receiver` sees; says whether Telegram took the edit. */
-  private async editedAlone(chatId: string, receiver: number, ephemeral: number, text: string): Promise<boolean> {
-    const edited = await this.transport.ask('editEphemeralMessageText', {
-      chat_id: chatId,
-      receiver_user_id: receiver,
-      ephemeral_message_id: ephemeral,
-      text,
-      parse_mode: 'HTML',
-      link_preview_options: { is_disabled: true },
-    });
-    return edited.outcome === 'done';
   }
 
   /** Edits one message of the bot's; says whether Telegram took the edit. */

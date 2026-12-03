@@ -3,7 +3,7 @@ import { AnswerRef } from '../telegram/answer-log';
 import { CAPTION_LENGTH, truncate } from '../telegram/format';
 import { PostedMessages, PostedRef } from '../telegram/posted-messages';
 import { TelegramStateStore } from '../telegram/state.store';
-import { outcomeOf, TelegramCall, TelegramOutcome, TelegramTransportService } from '../telegram/transport.service';
+import { outcomeOf, TelegramOutcome, TelegramTransportService } from '../telegram/transport.service';
 import { TelegramDestination, TelegramMessage } from '../telegram/types';
 import { Reply } from './commands';
 import { isMenu, isSelective, mainMenu, MENU_SIGNATURE, MENU_TEXT } from './menu';
@@ -49,72 +49,6 @@ export class TelegramGeneral {
   heard(message: TelegramMessage): void {
     const chatId = String(message.chat.id);
     if (this.store.isConfigured(chatId)) this.store.answerLog.remember(chatId, message.message_id);
-  }
-
-  /**
-   * Says `reply` in General to `receiver` alone (Bot API 10.2's ephemeral
-   * message), the files beside it too, and gives the message's ephemeral id;
-   * undefined where Telegram would not take it for one, and the caller says it
-   * to everybody instead.
-   *
-   * `press` is the press it answers, while Telegram still takes a reply to it:
-   * that reply goes to the very app that pressed. Past it — a report is made
-   * in a minute — the bot, an administrator of the group, may send one to any
-   * member, which Telegram delivers to whichever of their apps is open. A key
-   * of the menu under the input field may be one Telegram puts under no
-   * message for one; the message then goes without it.
-   *
-   * Nothing is written down: `/clear` has nothing of it to take back, and
-   * Telegram lets it go by itself, after a while or when the app restarts.
-   */
-  async whisper(destination: TelegramDestination, reply: Reply, receiver: number, press?: string): Promise<number | undefined> {
-    const text = reply.lines.join('\n');
-    const at = { chat_id: destination.chatId, message_thread_id: destination.threadId };
-    const send = (to: Record<string, unknown>, markup: unknown) =>
-      reply.document
-        ? this.transport.ask<TelegramMessage>('sendDocument', {
-            ...at,
-            ephemeral_message_parameters: to,
-            document: reply.document,
-            caption: truncate(text, CAPTION_LENGTH),
-            parse_mode: 'HTML',
-            reply_markup: markup,
-          })
-        : this.transport.ask<TelegramMessage>('sendMessage', {
-            ...at,
-            ephemeral_message_parameters: to,
-            text: truncate(text),
-            parse_mode: 'HTML',
-            disable_web_page_preview: true,
-            reply_markup: markup,
-          });
-
-    const ways = [...(press ? [{ callback_query_id: press }] : []), { receiver_user_id: receiver }];
-    let sent: TelegramCall<TelegramMessage> | undefined;
-    for (const to of ways) {
-      sent = await send(to, reply.markup);
-      if (sent.outcome === 'refused' && isMenu(reply.markup)) sent = await send(to, undefined);
-      if (sent.outcome === 'done') break;
-    }
-    if (!sent || sent.outcome !== 'done') {
-      this.logger.warn(`A report for one was said to everybody: ${sent?.error.message ?? 'nobody to say it to'}`);
-      return undefined;
-    }
-
-    // The same report in another form, right under it, to the same person: an Excel beside a PDF.
-    for (const { document, caption } of reply.also ?? []) {
-      const also = await this.transport.ask('sendDocument', {
-        ...at,
-        ephemeral_message_parameters: { receiver_user_id: receiver },
-        document,
-        caption: truncate(caption, CAPTION_LENGTH),
-        parse_mode: 'HTML',
-      });
-      if (also.outcome === 'done') continue;
-      this.logger.warn(`A report's second file for one was said to everybody: ${also.error.message}`);
-      await this.say(destination, { lines: [caption], document });
-    }
-    return sent.result.ephemeral_message_id ?? 0;
   }
 
   /**

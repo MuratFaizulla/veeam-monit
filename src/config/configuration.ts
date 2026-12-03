@@ -96,13 +96,6 @@ export interface AppConfig {
      * is sent as one: headings, tables, a block that folds.
      */
     richMessages: boolean;
-    /**
-     * Whether a report asked for in General — by a Button, a key of the menu
-     * or a command — goes to whoever asked alone (Bot API 10.2's ephemeral
-     * messages): the «⏳ Готовлю…» message, its steps and the files. The bot
-     * must be an administrator of the group to send one after 15 seconds.
-     */
-    ephemeralReports: boolean;
     /** Whether the always-current status messages are maintained at all. */
     live: boolean;
     /**
@@ -491,7 +484,6 @@ export const readConfig = (env: Environment): AppConfig =>
         digestHour: read.integer('TELEGRAM_DIGEST_HOUR', -1, { min: -1, max: 23 }),
         ephemeralAnswers: read.flag('TELEGRAM_EPHEMERAL_ANSWERS', true),
         richMessages: read.flag('TELEGRAM_RICH_MESSAGES', true),
-        ephemeralReports: read.flag('TELEGRAM_EPHEMERAL_REPORTS', true),
         live: read.flag('TELEGRAM_LIVE', true),
         liveOrphans: read.flag('TELEGRAM_LIVE_ORPHANS', false),
         liveTopics: {
