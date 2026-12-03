@@ -46,8 +46,8 @@ type Clock = ReturnType<typeof clock>;
 
 /** A name with a break allowed after its underscores and dots. */
 const wb = (text: string): string => esc(text).replace(/([_.])/g, '$1<wbr>');
-/** A repository as the list names it: «BKP05» for «AST01_FAS8200_7K_BKP05». */
-const shortRepository = (name: string): string => /_([A-Z]+\d+)$/i.exec(name)?.[1] ?? name;
+/** A repository as the list names it: «BKP05» for «AST01_FAS8200_7K_BKP05», «BACKUP_01» for «ALM01_7K_BACKUP_01». */
+const shortRepository = (name: string): string => /_([A-Z]+\d+)$/i.exec(name)?.[1] ?? /_([A-Z]+_\d+)$/i.exec(name)?.[1] ?? name;
 /** A vCenter without its domain. */
 const shortHost = (host: string): string => host.replace(/\.(mgmt\.)?[a-z0-9-]+\.[a-z]{2,}$/i, '') || host;
 
@@ -138,7 +138,7 @@ const list = (report: MachinesReport, when: Clock): string => {
       return `<tbody><tr class="grp"><td colspan="11">${title}</td></tr>${rows
         .map(
           (row) =>
-            `<tr class="${row.state}"><td class="c-n muted">${++n}</td><td>${wb(row.vm)}${row.via ? `<div class="sub">${esc(row.via)}</div>` : ''}</td><td>${wb(row.job)}</td><td>${esc(row.kind)}</td><td>${esc(shortRepository(row.repository))}</td><td>${esc(row.schedule)}</td><td>${esc(row.retention)}</td><td>${when.short(row.lastPoint)}</td><td class="n">${row.points || '—'}</td><td class="n">${sizeWords(row.size)}</td><td>${chip(row.state, row.stateText)}</td></tr>`,
+            `<tr class="${row.state}"><td class="c-n muted">${++n}</td><td>${wb(row.vm)}${row.via ? `<div class="sub">${esc(row.via)}</div>` : ''}</td><td>${wb(row.job)}</td><td>${esc(row.kind)}</td><td>${wb(shortRepository(row.repository))}</td><td>${esc(row.schedule)}</td><td>${esc(row.retention)}</td><td>${when.short(row.lastPoint)}</td><td class="n">${row.points || '—'}</td><td class="n">${sizeWords(row.size)}</td><td>${chip(row.state, row.stateText)}</td></tr>`,
         )
         .join('')}</tbody>`;
     })
@@ -291,8 +291,9 @@ b.ok { color: #00873c; } b.warn { color: #c4600a; } b.crit { color: ${GUIDE.fail
 .g-table.vm { table-layout: fixed; margin-top: 2mm; }
 .g-table.vm th, .g-table.vm td { padding: 0.75mm 1.6mm; font-size: 7.3pt; line-height: 1.25; }
 .g-table.vm thead { display: table-header-group; }
-.c-n { width: 7mm; } .c-vm { width: 50mm; } .c-job { width: 44mm; } .c-k { width: 13mm; } .c-rp { width: 22mm; } .c-sc { width: 36mm; }
-.c-kp { width: 15mm; } .c-lp { width: 20mm; } .c-pc { width: 11mm; } .c-sz { width: 14mm; } .c-st { width: auto; }
+/* Widths without the cells' padding, which adds 3.2 mm to each: the eleven come to 231 mm of the page's 269. */
+.c-n { width: 6mm; } .c-vm { width: 44mm; } .c-job { width: 40mm; } .c-k { width: 11mm; } .c-rp { width: 19mm; } .c-sc { width: 33mm; }
+.c-kp { width: 13mm; } .c-lp { width: 19mm; } .c-pc { width: 9mm; } .c-sz { width: 12mm; } .c-st { width: 25mm; }
 .g-table.vm tr.grp td { background: ${GUIDE.tealMist}; color: ${GUIDE.dark}; font-size: 7.8pt; padding: 1.1mm 1.6mm; border-color: ${GUIDE.tealPale}; }
 .g-table.vm tr.grp { break-after: avoid; }
 .g-table.vm tr.crit td { background: #fdf3f2; } .g-table.vm tr.warn td { background: #fff8f0; }

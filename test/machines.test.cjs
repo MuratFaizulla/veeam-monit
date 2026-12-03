@@ -268,6 +268,21 @@ test('one machine kept on two servers that added its vCenter by name and by addr
   assert.deepEqual(two.twice, []);
 });
 
+test('the cover cuts what Veeam said, and says no «0 ВМ» of switched-off jobs whose configuration was not read', () => {
+  const server = veeam01();
+  server.jobs = [
+    backupJob('j1', 'TTC_vCloud_new_alm', { includes: [include('vcd01')], tasks: [{ name: 'vcd01', result: 'failed', reason: `NFC storage connection is unavailable. ${'Storage: [stg:datastore-12,nfchost:host-21]. '.repeat(8)}` }] }),
+    backupJob('j2', 'ofd_kgd_vdc', { disabled: true, includes: [] }),
+  ];
+  server.backups = [];
+  const report = machinesReportOf({ at: AT, servers: [server], scope: ['veeam01'] });
+  const [failed, disabled] = report.findings;
+  assert.ok(failed.text.length < 200, failed.text);
+  assert.match(failed.text, /…$/);
+  assert.equal(report.rows[0].reason.length > 300, true, 'whole on the remarks page');
+  assert.equal(disabled.title, '1 задание отключено');
+});
+
 test('a job whose configuration and runs were not read takes no machine out', () => {
   const server = veeam01();
   server.jobs = [backupJob('j1', 'WEB_daily', { includes: [], tasks: undefined })];

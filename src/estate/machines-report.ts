@@ -659,6 +659,12 @@ export const machinesReportOf = (reading: MachinesReading): MachinesReport => {
   return report;
 };
 
+/** What Veeam said, cut for the cover: the remarks pages have it whole. */
+const shortly = (text: string | undefined, most = 110): string => {
+  const plain = (text ?? '').replace(/\s+/g, ' ').trim();
+  return plain.length > most ? `${plain.slice(0, most - 1).trimEnd()}…` : plain;
+};
+
 const names = (rows: MachineRow[], most = 4): string =>
   `${rows.slice(0, most).map((row) => row.vm).join(', ')}${rows.length > most ? ` и ещё ${rows.length - most}` : ''}`;
 
@@ -688,10 +694,10 @@ const findingsOf = (report: MachinesReport): MachinesFinding[] => {
     if (failed.length || none.length) {
       const what = failed.length ? `${failed.length} ${plural(failed.length, 'ВМ', 'ВМ', 'ВМ')} с ошибкой` : `у ${none.length} ВМ нет точки`;
       const why = (failed[0] ?? none[0]).reason;
-      found.push({ status: 'crit', title: `${prefix(first)}${first.job}: ${what}`, text: `${names(failed.length ? failed : none)}.${why ? ` ${why}` : ''}${first.lastRun ? '' : ' Запусков задания за 40 дней не видно.'}` });
+      found.push({ status: 'crit', title: `${prefix(first)}${first.job}: ${what}`, text: `${names(failed.length ? failed : none)}.${why ? ` ${shortly(why)}` : ''}${first.lastRun ? '' : ' Запусков задания за 40 дней не видно.'}` });
     } else {
       const what = late.every((row) => row.stateText.startsWith('точка старая')) ? 'точка старая' : late[0].stateText;
-      found.push({ status: 'warn', title: `${prefix(first)}${first.job}: ${n} ВМ — ${what}`, text: `${names(late)}.${late[0].reason ? ` ${late[0].reason}` : ''}` });
+      found.push({ status: 'warn', title: `${prefix(first)}${first.job}: ${n} ВМ — ${what}`, text: `${names(late)}.${late[0].reason ? ` ${shortly(late[0].reason)}` : ''}` });
     }
   }
   const scheduledTwice = report.twice.filter((one) => !one.manual);
@@ -716,7 +722,8 @@ const findingsOf = (report: MachinesReport): MachinesFinding[] => {
     const machines = report.disabled.reduce((sum, job) => sum + job.machines.length, 0);
     found.push({
       status: 'ok',
-      title: `${report.disabled.length} ${plural(report.disabled.length, 'задание отключено', 'задания отключены', 'заданий отключены')}: ${machines} ВМ в них не бэкапятся`,
+      // No machine at all is a configuration not read — 66 lets its job list time out — not an empty job.
+      title: `${report.disabled.length} ${plural(report.disabled.length, 'задание отключено', 'задания отключены', 'заданий отключены')}${machines ? `: ${machines} ВМ в них не бэкапятся` : ''}`,
       text: report.every ? 'Если ВМ есть в списке выше — её бэкапит другое задание.' : 'Если ВМ переехали на другой сервер, это видно в отчёте «Все серверы».',
     });
   }
@@ -725,8 +732,9 @@ const findingsOf = (report: MachinesReport): MachinesFinding[] => {
   const crit = found.filter((finding) => finding.status === 'crit');
   const doubles = found.filter((finding) => finding.status === 'warn' && finding.title.includes('в двух заданиях'));
   const warn = found.filter((finding) => finding.status === 'warn' && !doubles.includes(finding));
-  const [chains, ...info] = found.filter((finding) => finding.status === 'ok');
-  return [...crit.slice(0, 3), ...doubles, ...(chains ? [chains] : []), ...warn, ...crit.slice(3), ...info].slice(0, 5);
+  const chains = found.filter((finding) => finding.status === 'ok' && /цепоч/.test(finding.title));
+  const info = found.filter((finding) => finding.status === 'ok' && !chains.includes(finding));
+  return [...crit.slice(0, 3), ...doubles, ...chains, ...warn, ...crit.slice(3), ...info].slice(0, 5);
 };
 
 const verdictOf = (report: MachinesReport): MachinesReport['verdict'] => {
