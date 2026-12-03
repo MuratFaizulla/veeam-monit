@@ -96,6 +96,12 @@ export interface AppConfig {
      * is sent as one: headings, tables, a block that folds.
      */
     richMessages: boolean;
+    /**
+     * Whether a rich message opens with its head drawn as a picture in the
+     * look of the PDF reports — Veeam's green band and logo, the verdict in
+     * its colour, «Коротко» as tiles — by the Chromium that prints them.
+     */
+    richPictures: boolean;
     /** Whether the always-current status messages are maintained at all. */
     live: boolean;
     /**
@@ -484,6 +490,7 @@ export const readConfig = (env: Environment): AppConfig =>
         digestHour: read.integer('TELEGRAM_DIGEST_HOUR', -1, { min: -1, max: 23 }),
         ephemeralAnswers: read.flag('TELEGRAM_EPHEMERAL_ANSWERS', true),
         richMessages: read.flag('TELEGRAM_RICH_MESSAGES', true),
+        richPictures: read.flag('TELEGRAM_RICH_PICTURES', true),
         live: read.flag('TELEGRAM_LIVE', true),
         liveOrphans: read.flag('TELEGRAM_LIVE_ORPHANS', false),
         liveTopics: {

@@ -11,6 +11,9 @@ import { ReportDocument } from './report-envelope';
 /** Longest a page may take to print. Thirty pages take about ten seconds. */
 const PRINT_TIMEOUT_MS = 120_000;
 
+/** Longest a picture may take: one screen, drawn in a second or two. */
+const SHOT_TIMEOUT_MS = 30_000;
+
 /**
  * What the browser is started with. No sandbox: the container runs with no
  * capability to make one, and the page is a report's own HTML in its
@@ -31,13 +34,20 @@ const FLAGS = [
   '--virtual-time-budget=10000',
 ];
 
+/** A picture's size in pixels: the browser's window, which is all it draws. */
+export interface Shot {
+  width: number;
+  height: number;
+}
+
 /**
  * A browser, as the printer uses one: the page at `page`, a file, printed to
- * a PDF at `pdf`, with `dir` to keep whatever else it writes. The headless
- * Chromium of `REPORT_BROWSER` unless one is handed in — a test hands in its
- * own, which needs no Chromium.
+ * a PDF at `out` — or, given a `shot`, drawn to a PNG there at that size —
+ * with `dir` to keep whatever else it writes. The headless Chromium of
+ * `REPORT_BROWSER` unless one is handed in — a test hands in its own, which
+ * needs no Chromium.
  */
-export type Browser = (page: string, pdf: string, dir: string) => Promise<void>;
+export type Browser = (page: string, out: string, dir: string, shot?: Shot) => Promise<void>;
 
 /** Nest's handle for a `Browser` handed in; nothing provides one but a test. */
 export const BROWSER = Symbol('Browser');
@@ -67,19 +77,31 @@ export class ReportPrinter {
    * A page that fails to print does not hold up the next.
    */
   print(document: ReportDocument): Promise<Buffer> {
-    const printed = this.turn.then(() => this.printed(document));
-    this.turn = printed.catch(() => undefined);
-    return printed;
+    return this.inTurn(() => this.printed(document));
   }
 
-  private async printed(document: ReportDocument): Promise<Buffer> {
+  /**
+   * One page drawn to a PNG of `shot`'s size, in the same line as the
+   * reports: a rich message's picture (`./banner`).
+   */
+  shoot(document: ReportDocument, shot: Shot): Promise<Buffer> {
+    return this.inTurn(() => this.printed(document, shot));
+  }
+
+  private inTurn(work: () => Promise<Buffer>): Promise<Buffer> {
+    const done = this.turn.then(work);
+    this.turn = done.catch(() => undefined);
+    return done;
+  }
+
+  private async printed(document: ReportDocument, shot?: Shot): Promise<Buffer> {
     const dir = await mkdtemp(join(tmpdir(), 'veeam-report-'));
     try {
       const page = join(dir, 'report.html');
-      const pdf = join(dir, 'report.pdf');
+      const out = join(dir, shot ? 'picture.png' : 'report.pdf');
       await writeFile(page, document);
-      await this.browser(page, pdf, dir);
-      return await readFile(pdf);
+      await this.browser(page, out, dir, shot);
+      return await readFile(out);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -89,14 +111,17 @@ export class ReportPrinter {
 /** The headless Chromium at `browser`, one process a page. */
 const chromium =
   (browser: string): Browser =>
-  async (page, pdf, dir) => {
+  async (page, out, dir, shot) => {
     if (!browser) throw new Error('REPORT_BROWSER не задан — PDF собрать нечем.');
     try {
       await access(browser);
     } catch {
       throw new Error(`Нет браузера для PDF: ${browser}. В образе бота он есть; вне образа укажите REPORT_BROWSER.`);
     }
-    await run(browser, [...FLAGS, `--user-data-dir=${join(dir, 'profile')}`, `--print-to-pdf=${pdf}`, pathToFileURL(page).href], {
+    const what = shot
+      ? [`--screenshot=${out}`, `--window-size=${shot.width},${shot.height}`, '--force-device-scale-factor=1']
+      : [`--print-to-pdf=${out}`];
+    await run(browser, [...FLAGS, `--user-data-dir=${join(dir, 'profile')}`, ...what, pathToFileURL(page).href], shot ? 'картинку' : 'PDF', shot ? SHOT_TIMEOUT_MS : PRINT_TIMEOUT_MS, {
       // The image's file system is read-only but for /tmp, where the browser writes everything.
       HOME: dir,
       XDG_CONFIG_HOME: dir,
@@ -104,11 +129,11 @@ const chromium =
     });
   };
 
-const run = (file: string, args: string[], env: Record<string, string>): Promise<void> =>
+const run = (file: string, args: string[], what: string, timeout: number, env: Record<string, string>): Promise<void> =>
   new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: PRINT_TIMEOUT_MS, env: { ...process.env, ...env } }, (error, _stdout, stderr) => {
+    execFile(file, args, { timeout, env: { ...process.env, ...env } }, (error, _stdout, stderr) => {
       if (!error) return resolve();
       const said = String(stderr).split('\n').filter(Boolean).slice(-2).join(' ');
-      reject(new Error(`Браузер не напечатал PDF: ${error.killed ? 'не уложился во время' : error.message}${said ? ` — ${said}` : ''}`));
+      reject(new Error(`Браузер не напечатал ${what}: ${error.killed ? 'не уложился во время' : error.message}${said ? ` — ${said}` : ''}`));
     });
   });

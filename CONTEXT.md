@@ -1075,9 +1075,16 @@ body, facts and verdict (`richBody`, `richMeta`, `richVerdict`), as a job
 alert does. An **answer** carries its own, as the **Job card** does.
 
 The colour goes in the title, not above it as the PDF's kicker: a
-notification shows the beginning of a message. A rich message has no colours
-of its own — the PDF's coloured verdict is the block quotation's bar and the
-🔴🟡🟢 of the plain messages.
+notification shows the beginning of a message. A rich message's text has no
+colours of its own — Telegram writes it in the app's.
+
+So Veeam's colours are a **picture**: under the title, the message's
+opening — the verdict in a word, the facts that place it, the verdict in a
+sentence, «Коротко» — drawn as the PDF's first page by the browser that
+prints the reports (`Banner`, `src/estate/banner.ts`). A rich message is
+therefore two: its HTML, and the same with its opening drawn (`pictured`),
+which says in text only what the picture has no room for. The first is what
+goes when there is no picture — not drawn in time, refused, or turned off.
 
 ## Estate answers
 

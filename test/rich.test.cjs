@@ -41,12 +41,18 @@ test('the pieces: figures leave out what has no value, a table counts what it le
   assert.match(last, /^<footer>Veeam Backup &amp; Replication · карточка задания · <tg-time unix="1794459600" format="dt">12\.11, 10:00:00<\/tg-time><\/footer>$/);
 });
 
-test('an answer about one of several servers names it on the line under its title', () => {
-  const { aboutServerRich, head } = require('../dist/telegram/rich');
+test('an answer about one of several servers names it on the line under its title, and on its picture', () => {
+  const { aboutServerHtml, aboutServerRich, head, richMessage } = require('../dist/telegram/rich');
 
   const card = `${head('🔴', 'OPS_SQL', ['<b>Ошибка</b>', 'бэкап ВМ'])}\n<p>rest</p>`;
-  assert.equal(aboutServerRich(card, 'veeam<02>'), '<h2>🔴 OPS_SQL</h2>\n<p><b>Ошибка</b> · бэкап ВМ · 🖥 veeam&lt;02&gt;</p>\n<p>rest</p>');
-  assert.equal(aboutServerRich('<p>bare</p>', 'veeam02'), '<p>🖥 veeam02</p>\n<p>bare</p>');
+  assert.equal(aboutServerHtml(card, 'veeam<02>'), '<h2>🔴 OPS_SQL</h2>\n<p><b>Ошибка</b> · бэкап ВМ · 🖥 veeam&lt;02&gt;</p>\n<p>rest</p>');
+  assert.equal(aboutServerHtml('<p>bare</p>', 'veeam02'), '<p>🖥 veeam02</p>\n<p>bare</p>');
+
+  const rich = richMessage({ icon: '🔴', title: 'OPS_SQL', tone: 'crit', status: 'Ошибка', meta: ['бэкап ВМ'], what: 'карточка задания', language: 'ru' }, [], CLOCK);
+  const named = aboutServerRich(rich, 'veeam<02>');
+  assert.match(named.html, /^<h2>🔴 OPS_SQL<\/h2>\n<p><b>Ошибка<\/b> · бэкап ВМ · 🖥 veeam&lt;02&gt;<\/p>/);
+  assert.deepEqual(named.pictured.banner.meta, ['бэкап ВМ', 'veeam&lt;02&gt;']);
+  assert.equal(named.pictured.html, rich.pictured.html, 'the line under the title is on the picture');
 });
 
 /* ------------------------------------------------------------------ *
@@ -65,7 +71,7 @@ test('every event has a rich form: its title with its colour, the verdict in a w
       body: 'line one\nline <two>',
     },
     CLOCK,
-  );
+  ).html;
 
   assert.match(rich, /^<h2>🟡 BKP07 &lt;low&gt; on space<\/h2>\n<p><b>Warning<\/b><\/p>\n/);
   assert.match(rich, /<table bordered compact><tr><td>Free<\/td><td align="right"><b>8\.8 TiB<\/b><\/td><\/tr><tr><td>Used<\/td>/);
@@ -88,7 +94,7 @@ test('an event laid out by its raiser says its facts under the title, its verdic
       richBody: '<h3>Machines</h3>',
     },
     CLOCK,
-  );
+  ).html;
 
   assert.match(rich, /^<h2>🔴 veeam01 · OPS_SQL — failed<\/h2>\n<p><b>Critical<\/b> · VM backup · ran 42 min<\/p>\n<blockquote>🔁 Veeam will retry/);
   assert.match(rich, /<h3>Machines<\/h3>\n<footer>Veeam Backup &amp; Replication · job alert · /);
@@ -152,7 +158,7 @@ const richSummary = () => {
 test('the rich summary: its verdict set off, its figures, the jobs not well, the ones with no next run folded', () => {
   const { renderRichEvent } = require('../dist/telegram/rich');
 
-  const rich = renderRichEvent(richSummary(), CLOCK);
+  const rich = renderRichEvent(richSummary(), CLOCK).html;
 
   assert.match(rich, /^<h2>🔴 Veeam: сводка по заданиям<\/h2>\n<p><b>Критично<\/b><\/p>\n/);
   assert.match(rich, /<blockquote>🔴 <b>Критично:<\/b> 2 задания с ошибкой, 1 с предупреждением\.<\/blockquote>/);
@@ -169,7 +175,7 @@ test('a rich summary of a server where all is well says so, and lists nothing', 
   const { renderRichEvent } = require('../dist/telegram/rich');
   const { jobOf } = require('../dist/veeam/estate');
 
-  const rich = renderRichEvent(digestEvent(summarise([jobOf({ id: '1', name: 'Files', status: 'Stopped', lastResult: 'Success' })], new Set())), CLOCK);
+  const rich = renderRichEvent(digestEvent(summarise([jobOf({ id: '1', name: 'Files', status: 'Stopped', lastResult: 'Success' })], new Set())), CLOCK).html;
 
   assert.match(rich, /^<h2>🟢 /);
   assert.match(rich, /<blockquote>🟢 <b>Норма:<\/b> все задания в порядке\.<\/blockquote>/);
@@ -183,7 +189,7 @@ test('a rich summary lists 200 jobs and counts the rest, inside what a rich mess
   const jobs = Array.from({ length: 250 }, (_, at) =>
     jobOf({ id: String(at), name: `CUST_${String(at).padStart(3, '0')}`, status: 'Stopped', lastResult: 'Failed', nextRun: '2026-11-13T19:00:00+05:00' }));
 
-  const rich = renderRichEvent(digestEvent(summarise(jobs, new Set())), CLOCK);
+  const rich = renderRichEvent(digestEvent(summarise(jobs, new Set())), CLOCK).html;
 
   assert.equal((rich.match(/<tr><td>🔴 CUST_/g) ?? []).length, 200);
   assert.match(rich, /<p><i>…и ещё 50<\/i><\/p>/);
@@ -197,7 +203,7 @@ test('a rich summary lists 200 jobs and counts the rest, inside what a rich mess
 
 test('the rich Job card: the job and its result, the verdict set off, the machine that failed, the settings folded', async () => {
   const answer = await configuredJob().answers.describeJob('APP_DB1');
-  const rich = answer.rich;
+  const rich = answer.rich.html;
 
   assert.match(rich, /^<h2>🔴 OPS_ERP_APP_DB1<\/h2>\n<p><b>Ошибка<\/b> · бэкап ВМ · 1 объект<\/p>\n<blockquote>🔴 <b>Ошибка:<\/b> не прошла 1 машина<\/blockquote>/);
   assert.match(rich, /<h3>Коротко<\/h3>\n<table bordered compact><tr><td>Запуск<\/td><td align="right"><b>16\.09, 03:44:58/);
@@ -220,14 +226,14 @@ test('a rich Job card says the chain and the points, and the reason Veeam gave w
       depth: { runs: 11, points: 43, machines: 4, oldest: at(19), newest: now, chain: { fulls: 2, lastFull: at(26), sinceFull: 4 } },
     },
     { now: new Date(now), timezone: 'UTC' },
-  );
+  ).html;
   assert.match(card, /^<h2>🟢 ESBTST<\/h2>\n<p><b>Успешно<\/b> · бэкап ВМ<\/p>\n<h3>Коротко<\/h3>/);
   assert.doesNotMatch(card, /<blockquote>/, 'nothing to set off on a job that is fine');
   assert.match(card, /<h3>Точки восстановления<\/h3>\n<table bordered compact><tr><td>Запусков в хранении<\/td><td align="right"><b>11<\/b>/);
   assert.match(card, /<tr><td>Цепочка<\/td><td align="right"><b>Full 26\.09 \+ 4 инкр\./);
 
   const plain = answersWorld({}, [job('1', 'SQL Daily', 'Failed')]);
-  const rich = (await plain.answers.describeJob('SQL')).rich;
+  const rich = (await plain.answers.describeJob('SQL')).rich.html;
   assert.match(rich, /<blockquote>🔴 <b>Ошибка:<\/b> Agent failed to process method/);
   assert.doesNotMatch(rich, /Что не прошло/);
 });
@@ -242,7 +248,235 @@ test('a running job says so first, with how far it has got', () => {
       sessionsCut: false, retryWindowMs: 0, failedObjects: [], machines: [], excluded: 0,
     },
     { now: new Date(now), timezone: 'UTC' },
-  );
+  ).html;
   assert.match(card, /^<h2>▶️ NIGHTLY<\/h2>\n<p><b>Выполняется<\/b> · бэкап ВМ · 3 объекта · ⚠️ выключено в Veeam<\/p>\n<blockquote>▶️ <b>Выполняется сейчас<\/b> — 45% · начато 2 ч назад<\/blockquote>/);
   assert.doesNotMatch(card, /<blockquote>⚪/, 'a run with no result yet has no verdict to set off');
+});
+
+/* ------------------------------------------------------------------ *
+ * The picture: the opening drawn as the PDF's first page
+ *
+ * Telegram writes a rich message's text in its own colours; the picture is
+ * where Veeam's are. Under the title the message carries its opening drawn
+ * — the green band and the logo, the verdict in its colour, «Коротко» as
+ * tiles — and says in text only what the picture has no room for.
+ * ------------------------------------------------------------------ */
+
+const opening = (more = {}) => ({
+  icon: '🔴',
+  title: 'OPS_SQL',
+  tone: 'crit',
+  status: 'Ошибка',
+  meta: ['бэкап ВМ', '⚠️ выключено в Veeam'],
+  verdicts: ['🔴 <b>Ошибка:</b> не прошла 1 машина'],
+  facts: [['Запуск', 'вчера'], ['Пусто', undefined], ['Шёл', '8 мин'], ['A', '1'], ['B', '2'], ['C', '3'], ['Шестой', '6']],
+  factsTitle: 'Коротко',
+  what: 'карточка задания',
+  language: 'ru',
+  ...more,
+});
+
+test('a pictured message has the title, the picture under it, and of the opening only what the picture has no room for', () => {
+  const { richMessage, PICTURE } = require('../dist/telegram/rich');
+
+  const rich = richMessage(opening(), ['<h3>Что не прошло</h3>'], CLOCK);
+
+  // The text: everything, as before.
+  assert.match(rich.html, /^<h2>🔴 OPS_SQL<\/h2>\n<p><b>Ошибка<\/b> · бэкап ВМ · ⚠️ выключено в Veeam<\/p>\n<blockquote>🔴 <b>Ошибка:<\/b> не прошла 1 машина<\/blockquote>\n<h3>Коротко<\/h3>\n<table bordered compact>/);
+  // The pictured: the title for the notification, the picture, the sixth figure, the rest.
+  assert.equal(PICTURE, '<img src="tg://photo?id=veeam"/>');
+  assert.match(
+    rich.pictured.html,
+    /^<h2>🔴 OPS_SQL<\/h2>\n<img src="tg:\/\/photo\?id=veeam"\/>\n<table bordered compact><tr><td>Шестой<\/td><td align="right"><b>6<\/b><\/td><\/tr><\/table>\n<h3>Что не прошло<\/h3>\n<footer>/,
+  );
+  assert.doesNotMatch(rich.pictured.html, /blockquote|Коротко|бэкап ВМ/, 'what the picture says is not said again');
+
+  const { banner } = rich.pictured;
+  assert.equal(banner.title, 'OPS_SQL');
+  assert.equal(banner.tone, 'crit');
+  assert.equal(banner.status, 'Ошибка');
+  assert.deepEqual(banner.meta, ['бэкап ВМ', '⚠️ выключено в Veeam']);
+  assert.equal(banner.verdict, '🔴 <b>Ошибка:</b> не прошла 1 машина');
+  assert.deepEqual(banner.figures, [['Запуск', 'вчера'], ['Шёл', '8 мин'], ['A', '1'], ['B', '2'], ['C', '3']], 'five tiles, the empty one left out');
+  assert.equal(banner.at, CLOCK.now.getTime());
+  assert.equal(banner.timezone, 'Asia/Almaty');
+});
+
+test('a verdict longer than the picture holds is said under it too', () => {
+  const { richMessage } = require('../dist/telegram/rich');
+  const long = `🔴 <b>Ошибка:</b> ${'Unable to allocate processing resources. '.repeat(5)}`;
+
+  const rich = richMessage(opening({ verdicts: [long], facts: [] }), [], CLOCK);
+
+  assert.match(rich.pictured.html, /^<h2>🔴 OPS_SQL<\/h2>\n<img [^>]+>\n<blockquote>🔴 <b>Ошибка:<\/b> Unable/);
+});
+
+test('a figure too long for a tile stays in the text, where it can be read whole', () => {
+  const { richMessage } = require('../dist/telegram/rich');
+  const error = 'connect ETIMEDOUT 192.0.2.10:9419 after three attempts over a minute';
+
+  const rich = richMessage(opening({ facts: [['Server', 'veeam01'], ['Error', error], ['Run', 'today']] }), [], CLOCK);
+
+  assert.deepEqual(rich.pictured.banner.figures, [['Server', 'veeam01'], ['Run', 'today']]);
+  assert.match(rich.pictured.html, /<tr><td>Error<\/td><td align="right"><b>connect ETIMEDOUT/);
+});
+
+test('the picture is drawn as the PDF\'s first page: the band, the title, the verdict in its colour, «Коротко» as tiles, the foot', () => {
+  const { bannerPage, bannerHeight, withoutEmoji } = require('../dist/estate/banner');
+  const { richMessage } = require('../dist/telegram/rich');
+  const { banner } = richMessage(
+    opening({ title: 'OPS_<SQL>', facts: [['Точки', '36 запусков · новейшая 02.12 01:00'], ['Шёл', '8 мин']] }),
+    [],
+    CLOCK,
+  ).pictured;
+
+  const page = bannerPage(banner);
+
+  assert.match(page, /Content-Security-Policy" content="default-src 'none'/, 'it fetches nothing, as every report');
+  assert.match(page, /<div class="g-band">.*class="veeam-logo".*Backup &amp; Replication · карточка задания/s);
+  assert.match(page, /<div class="kicker">карточка задания<\/div>/);
+  assert.match(page, /<h1 style="font-size:\d+px">OPS_<wbr>&lt;SQL&gt;<\/h1>/);
+  assert.match(page, /<span class="state"><svg class="mk"[^>]*><circle[^>]*fill="#e8403a"/, 'the mark in the colour of a failure');
+  assert.match(page, /Ошибка<\/span><span>бэкап ВМ<\/span><span>выключено в Veeam<\/span>/, 'no emoji: the picture has the colour itself');
+  assert.match(page, /<div class="note" style="border-left-color:#e8403a;background:#fdeceb"><b>Ошибка:<\/b> не прошла 1 машина<\/div>/);
+  assert.match(page, /<th>Точки<\/th><th>Шёл<\/th><\/tr><tr><td><div class="v">36 запусков<\/div><div class="n">новейшая 02\.12 01:00<\/div><\/td><td><div class="v">8 мин<\/div><\/td>/);
+  assert.match(page, /<div class="foot">Veeam Backup &amp; Replication \| карточка задания \| 12\.11\.2026 10:00<\/div>/);
+
+  // A title that says what the message is goes without the line over it.
+  const digest = bannerPage({ ...banner, title: 'Veeam: сводка по заданиям', what: 'сводка по заданиям' });
+  assert.doesNotMatch(digest, /class="kicker"/);
+
+  // Taller for what it holds; the foot keeps to the bottom of what is left.
+  const bare = { ...banner, verdict: undefined, figures: [] };
+  assert.ok(bannerHeight(bare) < bannerHeight({ ...bare, verdict: 'x' }));
+  assert.ok(bannerHeight({ ...bare, verdict: 'x' }) < bannerHeight({ ...bare, verdict: 'x '.repeat(200) }));
+  assert.ok(bannerHeight(bare) < bannerHeight(banner));
+
+  assert.equal(withoutEmoji('🔴 <b>Критично:</b> 2 задания'), '<b>Критично:</b> 2 задания');
+  assert.equal(withoutEmoji('▶️ <b>Выполняется</b> · ⚠️ выключено'), '<b>Выполняется</b> · выключено');
+});
+
+test('a running job is drawn in the Guide\'s blue, a job that is well in Veeam\'s green', () => {
+  const { bannerPage } = require('../dist/estate/banner');
+  const base = { what: 'карточка задания', title: 'NIGHTLY', status: 'x', meta: [], figures: [], at: CLOCK.now.getTime(), timezone: 'UTC', language: 'ru', verdict: 'v' };
+
+  assert.match(bannerPage({ ...base, tone: 'run' }), /class="note" style="border-left-color:#00a7e2/);
+  assert.match(bannerPage({ ...base, tone: 'ok' }), /class="note" style="border-left-color:#00b336/);
+  assert.match(bannerPage({ ...base, tone: 'warn' }), /class="note" style="border-left-color:#fe8a25/);
+});
+
+test('the summary, the alert and the card each carry a picture', async () => {
+  const { renderRichEvent } = require('../dist/telegram/rich');
+
+  const summary = renderRichEvent(richSummary(), CLOCK).pictured;
+  assert.deepEqual(summary.banner.figures.map(([label]) => label), ['Всего заданий', 'Успешно', 'С предупреждением', 'С ошибкой', 'Выполняются']);
+  assert.equal(summary.banner.tone, 'crit');
+  assert.match(summary.html, /^<h2>🔴 Veeam: сводка по заданиям<\/h2>\n<img [^>]+>\n<h3>Не в порядке<\/h3>/);
+
+  const { machineFigures } = require('../dist/monitor/job-alerts');
+  assert.deepEqual(machineFigures([{ result: 'failed' }, { result: 'warning' }, { result: 'success' }, { result: 'success' }]), [
+    ['Failed', 1],
+    ['Warnings', 1],
+    ['No errors', 2],
+  ]);
+  const alert = renderRichEvent({ kind: 'job', severity: 'critical', title: 'OPS_SQL — failed', lines: ['x'], richFacts: [['Failed', 1]], richBody: '' }, CLOCK);
+  assert.deepEqual(alert.pictured.banner.figures, [['Failed', '1']]);
+  assert.equal(alert.pictured.banner.language, 'en');
+  assert.match(alert.html, /<tr><td>Failed<\/td><td align="right"><b>1<\/b>/, 'and the text counts them where no picture goes');
+
+  const card = (await configuredJob().answers.describeJob('APP_DB1')).rich.pictured;
+  assert.equal(card.banner.title, 'OPS_ERP_APP_DB1');
+  assert.equal(card.banner.status, 'Ошибка');
+  assert.match(card.html, /^<h2>🔴 OPS_ERP_APP_DB1<\/h2>\n<img [^>]+>\n<h3>Что не прошло<\/h3>/);
+});
+
+/* ------------------------------------------------------------------ *
+ * Sending the picture
+ * ------------------------------------------------------------------ */
+
+const ALERT = { kind: 'job', severity: 'critical', subject: 'OPS_SQL', title: 'OPS_SQL — failed', lines: ['x'], richBody: '<p>body</p>' };
+
+test('a rich message goes up with its picture, placed by its name', async () => {
+  const w = world({ TELEGRAM_RICH_MESSAGES: 'true' });
+  const drawn = [];
+  w.transport.paintWith(async (banner) => {
+    drawn.push(banner.title);
+    return Buffer.from('PNG');
+  });
+
+  await w.service.notify(ALERT);
+
+  const [rich] = w.api.of('sendRichMessage');
+  assert.match(rich.rich_message.html, /^<h2>🔴 OPS_SQL — failed<\/h2>\n<img src="tg:\/\/photo\?id=veeam"\/>\n<p>body<\/p>/);
+  assert.deepEqual(rich.rich_message.media, [{ id: 'veeam', media: { type: 'photo', media: 'attach://veeam' } }]);
+  assert.equal(rich.veeam.filename, 'veeam.png');
+  assert.equal(String(rich.veeam.content), 'PNG');
+  assert.deepEqual(drawn, ['OPS_SQL — failed']);
+});
+
+test('a picture that could not be drawn, or that Telegram refused, leaves the message as it was', async () => {
+  const failing = world({ TELEGRAM_RICH_MESSAGES: 'true' });
+  failing.transport.paintWith(async () => {
+    throw new Error('no browser');
+  });
+  await failing.service.notify(ALERT);
+  const [unpainted] = failing.api.of('sendRichMessage');
+  assert.match(unpainted.rich_message.html, /^<h2>🔴 OPS_SQL — failed<\/h2>\n<p><b>Critical<\/b><\/p>/);
+  assert.equal(unpainted.rich_message.media, undefined);
+  assert.equal(unpainted.veeam, undefined);
+
+  const refusing = world({ TELEGRAM_RICH_MESSAGES: 'true' }, {
+    sendRichMessage: (payload) => (payload.rich_message.media ? { ok: false, error_code: 400, description: 'Bad Request: MEDIA_INVALID' } : undefined),
+  });
+  refusing.transport.paintWith(async () => Buffer.from('PNG'));
+  await refusing.service.notify(ALERT);
+  const [pictured, plain] = refusing.api.of('sendRichMessage');
+  assert.ok(pictured.rich_message.media);
+  assert.equal(plain.rich_message.media, undefined);
+  assert.match(plain.rich_message.html, /<p><b>Critical<\/b><\/p>/);
+  assert.equal(refusing.api.sent().length, 0, 'still a rich message');
+});
+
+test('with pictures off, nothing is drawn', async () => {
+  const w = world({ TELEGRAM_RICH_MESSAGES: 'true', TELEGRAM_RICH_PICTURES: 'false' });
+  let drawn = 0;
+  w.transport.paintWith(async () => {
+    drawn += 1;
+    return Buffer.from('PNG');
+  });
+
+  await w.service.notify(ALERT);
+
+  assert.equal(drawn, 0);
+  assert.equal(w.api.of('sendRichMessage')[0].rich_message.media, undefined);
+});
+
+test('the picture is drawn by the browser that prints the reports, in the same line, at its size', async () => {
+  const { ReportPrinter } = require('../dist/estate/report-printer');
+  const { writeFile } = require('fs/promises');
+  const calls = [];
+  const printer = new ReportPrinter({ getOrThrow: () => ({ browser: '' }) }, async (page, out, dir, shot) => {
+    calls.push(shot ? `shot ${shot.width}x${shot.height}` : 'print');
+    await writeFile(out, shot ? 'PNG' : '%PDF');
+  });
+
+  const [pdf, png] = await Promise.all([printer.print('<p>report</p>'), printer.shoot('<p>picture</p>', { width: 1200, height: 640 })]);
+
+  assert.equal(String(pdf), '%PDF');
+  assert.equal(String(png), 'PNG');
+  assert.deepEqual(calls, ['print', 'shot 1200x640'], 'one browser at a time');
+});
+
+test('the estate hands the transport its painter where pictures are on, and none where they are off', () => {
+  const { BannerPainter } = require('../dist/estate/banner');
+  const painted = (telegram) => {
+    let painter;
+    const config = { getOrThrow: () => telegram };
+    new BannerPainter(config, {}, { paintWith: (given) => (painter = given) }).onModuleInit();
+    return painter;
+  };
+
+  assert.equal(typeof painted({ richMessages: true, richPictures: true }), 'function');
+  assert.equal(painted({ richMessages: true, richPictures: false }), undefined);
+  assert.equal(painted({ richMessages: false, richPictures: true }), undefined);
 });

@@ -1,8 +1,10 @@
+import { RichMessage } from '../telegram/rich';
+
 /** A reply to a chat question, with the jobs its buttons may open next. */
 export interface Answer {
   text: string;
-  /** What `text` says, as a rich message's HTML, sent in its place where Telegram takes it. */
-  rich?: string;
+  /** What `text` says, as a rich message, sent in its place where Telegram takes it. */
+  rich?: RichMessage;
   jobs?: Array<{ id: string; name: string }>;
   jobId?: string;
   /**
