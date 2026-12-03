@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AppConfig } from '../config/configuration';
 import { plural, stampOf } from '../telegram/time';
 import { MONITOR, Monitor, ServerStatus } from '../monitor/monitor';
-import { Answer } from '../estate/answer';
+import { Answer, Progress } from '../estate/answer';
 import { EstateAnswers } from '../estate/estate-answers';
 import { Answers, Asked, commandNamed, commandPressed, Reply } from './commands';
 import { escapeHtml } from '../telegram/format';
@@ -37,10 +37,12 @@ import { TelegramTopicsService } from '../telegram/topics.service';
 import { TelegramTransportService } from '../telegram/transport.service';
 import { Access } from './chat-access';
 import { TelegramGeneral } from './general';
+import { Ending, waitingText, WaitingMessage } from './waiting';
 import {
   TelegramCallbackQuery,
   TelegramChat,
   TelegramDestination,
+  TelegramMarkup,
   TelegramMessage,
   TelegramUpdate,
 } from '../telegram/types';
@@ -169,11 +171,20 @@ export class TelegramCommandsService implements Answers {
    */
   private async respond(asked: Asked, reply: Reply): Promise<void> {
     const where = this.whereAnswered(asked);
-    await this.general.say(where, reply, asked.messageId);
+    const said = await this.general.say(where, reply, asked.messageId);
     if (!reply.later) return;
+    // The message that says it is coming, kept saying how far it has got.
+    const shown =
+      reply.waiting && said !== undefined
+        ? new WaitingMessage(reply.waiting, (text) => this.edited(where.chatId, said, text))
+        : undefined;
     const following: Promise<void> = reply
-      .later()
-      .then((next) => this.general.say(where, next, asked.messageId))
+      .later(shown ? (steps) => shown.moved(steps) : () => undefined)
+      .then(async (next) => {
+        const sent = await this.general.say(where, next, asked.messageId);
+        const ending: Ending = sent === undefined ? 'unsent' : next.document ? 'sent' : 'failed';
+        await shown?.ended(ending);
+      })
       .then(
         () => undefined,
         (error: Error) => this.logger.error(`Telegram reply failed: ${error.message}`),
@@ -399,10 +410,10 @@ export class TelegramCommandsService implements Answers {
   machines(asked: Asked, pressed = false): Reply {
     const tooSoon = this.tooSoon(`vms:${asked.argument.trim().toLowerCase()}`, asked.chat);
     if (tooSoon) return tooSoon;
-    const { text, later } = this.estate.machines(asked.argument);
-    if (!later) return { lines: [text], markup: mainKeyboard() };
+    const answer = this.estate.machines(asked.argument);
+    if (!answer.later) return { lines: [answer.text], markup: mainKeyboard() };
     // Whoever pressed a server's key in the VM menu gets the main menu back.
-    return { lines: [text], ...(pressed ? { markup: mainMenu({ selective: true }) } : {}), later: this.sending(asked, later) };
+    return this.coming(asked, { ...answer, later: answer.later }, pressed ? mainMenu({ selective: true }) : undefined);
   }
 
   /** The 📄 key: which report — the VMs under backup, or the repositories. */
@@ -474,9 +485,45 @@ export class TelegramCommandsService implements Answers {
     return { lines: [text], ...(later ? { later: this.sending(asked, later) } : {}) };
   }
 
-  /** The report `later` makes, as the Reply that follows: the chat shows a file being sent meanwhile. */
-  private sending(asked: Asked, later: () => Promise<Answer>): () => Promise<Reply> {
-    return () => this.uploading(String(asked.chat.id), () => this.answered(later));
+  /**
+   * The report `later` makes, as the Reply that follows: the chat shows a file
+   * being sent meanwhile. `menu` comes with it, where it could not come with
+   * the message saying it is coming: Telegram edits no message under which a
+   * keyboard was sent, and that message is edited step by step.
+   */
+  private sending(asked: Asked, later: (progress: Progress) => Promise<Answer>, menu?: TelegramMarkup): (progress: Progress) => Promise<Reply> {
+    return (progress) =>
+      this.uploading(String(asked.chat.id), async () => {
+        const reply = await this.answered(() => later(progress));
+        return menu && !reply.markup ? { ...reply, markup: menu } : reply;
+      });
+  }
+
+  /**
+   * A report said to be coming: when it tells its steps, said as they go, and
+   * `menu` with the files; else said once, with `menu` under it.
+   */
+  private coming(asked: Asked, answer: Answer & { later: NonNullable<Answer['later']> }, menu?: TelegramMarkup): Reply {
+    if (answer.waiting) {
+      return { lines: [waitingText(answer.waiting, answer.waiting.steps, 0)], waiting: answer.waiting, later: this.sending(asked, answer.later, menu) };
+    }
+    return { lines: [answer.text], ...(menu ? { markup: menu } : {}), later: this.sending(asked, answer.later) };
+  }
+
+  /** Edits one message of the bot's; says whether Telegram took the edit. */
+  private async edited(chatId: string, messageId: number, text: string): Promise<boolean> {
+    try {
+      const edited = await this.transport.ask('editMessageText', {
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+      });
+      return edited.outcome === 'done';
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -775,7 +822,7 @@ export class TelegramCommandsService implements Answers {
       };
     }
     // Said to be coming: the answer that follows offers what it offers.
-    if (answer.later) return { lines, ...(asked ? { later: this.sending(asked, answer.later) } : {}) };
+    if (answer.later) return asked ? this.coming(asked, { ...answer, later: answer.later }) : { lines };
     if (answer.jobs && answer.jobs.length > 0) {
       return { lines, markup: jobsKeyboard(answer.jobs, tail, answer.server, points ? 'points' : 'job') };
     }

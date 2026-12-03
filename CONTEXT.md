@@ -337,6 +337,13 @@ whatever name; a switched-off job's chain that grew after its last run is
 carried on by another server. Neither is old. What is old is said, never
 deleted, and never called safe to delete.
 
+While it is made, the message that said it was coming shows its steps
+(**Waiting**) and ends saying it is done. What a report learns is kept for
+the next: another server's reading for ten minutes, an old chain's size for
+a day, and a server's **Habits** — a job list or a job's settings that never
+answered, not waited for again for six hours. The server a report is about
+is always read afresh.
+
 ## Job report
 
 One job over a month, asked for by the Button under its Job card, as a PDF:

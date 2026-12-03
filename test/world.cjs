@@ -200,13 +200,20 @@ function idleAnswers() {
       text: `⏳ календарь ${query}`,
       later: async () => ({ text: `календарь ${query}`, document: { filename: 'calendar.pdf', content: Buffer.from('%PDF') } }),
     }),
+    // As the VM report says it is coming: step by step, in the message it is edited in. One named «сломан» fails.
     machines: (query) => ({
       text: `⏳ ВМ ${query}`,
-      later: async () => ({
-        text: `ВМ ${query}`,
-        document: { filename: 'vms.pdf', content: Buffer.from('%PDF') },
-        also: [{ filename: 'vms.xlsx', content: Buffer.from('PK'), caption: 'Excel' }],
-      }),
+      waiting: { what: `ВМ ${query}`, steps: [{ text: 'Серверы', state: 'next' }, { text: 'PDF и Excel', state: 'next' }], sent: 'PDF и Excel ниже.' },
+      later: async (progress) => {
+        progress([{ text: 'Серверы', state: 'now', part: 0.5 }, { text: 'PDF и Excel', state: 'next' }]);
+        if (query === 'сломан') throw new Error('Veeam не ответил');
+        progress([{ text: 'Серверы', state: 'done' }, { text: 'PDF и Excel', state: 'now' }]);
+        return {
+          text: `ВМ ${query}`,
+          document: { filename: 'vms.pdf', content: Buffer.from('%PDF') },
+          also: [{ filename: 'vms.xlsx', content: Buffer.from('PK'), caption: 'Excel' }],
+        };
+      },
     }),
   };
 }

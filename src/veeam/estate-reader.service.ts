@@ -186,14 +186,17 @@ export class VeeamEstateReader {
     return this.log(`${TASK_SESSIONS}/${encodeURIComponent(taskSessionId)}/logs`);
   }
 
-  /** One job's whole configuration — storage and machines included, which the collection leaves out. */
-  jobConfiguration(jobId: string): Promise<VeeamJob> {
-    return this.get<VeeamJob>(`${JOBS}/${encodeURIComponent(jobId)}`);
+  /**
+   * One job's whole configuration — storage and machines included, which the collection leaves out.
+   * `timeoutMs`, shorter than the server's own, for a caller that will do without a job that hangs.
+   */
+  jobConfiguration(jobId: string, timeoutMs?: number): Promise<VeeamJob> {
+    return this.get<VeeamJob>(`${JOBS}/${encodeURIComponent(jobId)}`, undefined, timeoutMs);
   }
 
-  /** Every job's configuration, as the collection gives it: schedules, not storage. */
-  jobConfigurations(): Promise<VeeamJob[]> {
-    return this.pages<VeeamJob>(JOBS, {}, SCAN_PAGE);
+  /** Every job's configuration, as the collection gives it: schedules, not storage. `timeoutMs` as above, a page. */
+  jobConfigurations(timeoutMs?: number): Promise<VeeamJob[]> {
+    return this.pages<VeeamJob>(JOBS, {}, SCAN_PAGE, timeoutMs);
   }
 
   /** How full each repository is. */
@@ -241,8 +244,8 @@ export class VeeamEstateReader {
     return { repositories: byId(repositories), proxies: byId(proxies) };
   }
 
-  private get<T>(path: string, params?: Record<string, unknown>): Promise<T> {
-    return this.authorized<T>({ method: 'GET', path, params });
+  private get<T>(path: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+    return this.authorized<T>({ method: 'GET', path, params, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
   }
 
   /**
@@ -254,9 +257,9 @@ export class VeeamEstateReader {
     return log.records ?? log.data ?? [];
   }
 
-  private pages<T>(path: string, params: Record<string, unknown> = {}, limit?: number): Promise<T[]> {
+  private pages<T>(path: string, params: Record<string, unknown> = {}, limit?: number, timeoutMs?: number): Promise<T[]> {
     return allPages<T>(
-      (skip, size) => this.get<VeeamCollection<T>>(path, { ...params, skip, limit: size }),
+      (skip, size) => this.get<VeeamCollection<T>>(path, { ...params, skip, limit: size }, timeoutMs),
       limit,
     );
   }
