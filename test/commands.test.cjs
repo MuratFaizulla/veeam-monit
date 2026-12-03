@@ -537,6 +537,17 @@ test('a button this version does not know is acknowledged and ignored', async ()
 /** The Buttons under a message, by what they ask. */
 const pressedBy = (message) => message.reply_markup.inline_keyboard.flat().map((button) => button.callback_data);
 
+/** What /points says at once: its steps, none begun, in the message edited as they go. */
+const POINTS_COMING = [
+  '⏳ <b>Готовлю PDF по точкам OPS_Exchange</b>',
+  '⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜',
+  '',
+  '▫️ Файлы бэкапов, настройки задания и ошибки машин',
+  '▫️ PDF',
+  '',
+  'Обычно несколько секунд.',
+].join('\n');
+
 test('/points with a name says at once that the PDF is coming, then sends it with what it found and the Buttons to ask again or open the card', async () => {
   const w = exchange({}, answersWorld);
   await scanned(w);
@@ -546,9 +557,11 @@ test('/points with a name says at once that the PDF is coming, then sends it wit
 
   const [note] = w.api.sent();
   assert.equal(note.message_thread_id, undefined, 'answered in General');
-  assert.equal(note.text, '⏳ <b>Готовлю PDF по точкам OPS_Exchange</b> — несколько секунд.');
+  assert.equal(note.text, POINTS_COMING);
   const order = w.api.calls.map((call) => call.method).filter((method) => method === 'sendMessage' || method === 'sendDocument');
   assert.deepEqual(order, ['sendMessage', 'sendDocument'], 'first the note, then the file');
+  // And the note says it is done.
+  assert.match(w.api.of('editMessageText').at(-1).text, /^✅ <b>Готово: PDF по точкам OPS_Exchange<\/b> — за \d+ с\. PDF ниже\.$/);
   assert.ok(w.api.of('sendChatAction').some((call) => call.action === 'upload_document'));
 
   const [sent] = w.api.of('sendDocument');
@@ -596,7 +609,7 @@ test('/points without a name offers the jobs that need somebody, and a press sen
   // The list just read does not hold back a press on it: a different read goes ahead at once.
   await pressed(w, offered.callback_data);
   await w.commands.settled();
-  assert.equal(w.api.sent().at(-1).text, '⏳ <b>Готовлю PDF по точкам OPS_Exchange</b> — несколько секунд.');
+  assert.equal(w.api.sent().at(-1).text, POINTS_COMING);
   assert.match(w.api.of('sendDocument').at(-1).caption, /^🗂 <b>OPS_Exchange<\/b> · точки восстановления\n/u);
 });
 
@@ -661,7 +674,7 @@ test('the 🗂 key lists every job by 🛡\'s verdict, the worst first, and a jo
   await typed(w, '🗂 🔴 OPS_Exchange');
   await w.commands.settled();
   const [note] = w.api.sent();
-  assert.equal(note.text, '⏳ <b>Готовлю PDF по точкам OPS_Exchange</b> — несколько секунд.');
+  assert.equal(note.text, POINTS_COMING);
   const [file] = w.api.of('sendDocument');
   assert.match(file.caption, /^🗂 <b>OPS_Exchange<\/b> · точки восстановления\n🔴 <b>Нет бэкапа 20 дней<\/b>\n/u);
   assert.deepEqual(pressedBy(file), [`a:pts:${SERVER}:1`, `a:job:${SERVER}:1`, 'a:sum']);

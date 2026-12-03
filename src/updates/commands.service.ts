@@ -382,10 +382,10 @@ export class TelegramCommandsService implements Answers {
   repositories(asked: Asked): Reply {
     const tooSoon = this.tooSoon(`repos:${asked.argument}`, asked.chat);
     if (tooSoon) return tooSoon;
-    const { text, later } = this.estate.repositoryReport(asked.argument.trim());
-    if (!later) return { lines: [text], markup: mainKeyboard() };
+    const answer = this.estate.repositoryReport(asked.argument.trim());
+    if (!answer.later) return { lines: [answer.text], markup: mainKeyboard() };
     // Whoever pressed a repository's key gets the main menu back.
-    return { lines: [text], markup: mainMenu({ selective: true }), later: this.sending(asked, later) };
+    return this.coming(asked, { ...answer, later: answer.later }, mainMenu({ selective: true }));
   }
 
   /**
@@ -396,10 +396,10 @@ export class TelegramCommandsService implements Answers {
   calendar(asked: Asked, pressed = false): Reply {
     const tooSoon = this.tooSoon(`calendar:${asked.argument}`, asked.chat);
     if (tooSoon) return tooSoon;
-    const { text, later } = this.estate.calendar(asked.argument);
-    if (!later) return { lines: [text], markup: mainKeyboard() };
+    const answer = this.estate.calendar(asked.argument);
+    if (!answer.later) return { lines: [answer.text], markup: mainKeyboard() };
     // Whoever pressed a server's key in the calendar menu gets the main menu back.
-    return { lines: [text], ...(pressed ? { markup: mainMenu({ selective: true }) } : {}), later: this.sending(asked, later) };
+    return this.coming(asked, { ...answer, later: answer.later }, pressed ? mainMenu({ selective: true }) : undefined);
   }
 
   /**
@@ -481,8 +481,8 @@ export class TelegramCommandsService implements Answers {
   private jobReport(asked: Asked, id: string, server?: string): Reply {
     const tooSoon = this.tooSoon(`report:${server}:${id}`, asked.chat);
     if (tooSoon) return tooSoon;
-    const { text, later } = this.estate.jobReport(id, server);
-    return { lines: [text], ...(later ? { later: this.sending(asked, later) } : {}) };
+    const answer = this.estate.jobReport(id, server);
+    return answer.later ? this.coming(asked, { ...answer, later: answer.later }) : { lines: [answer.text] };
   }
 
   /**

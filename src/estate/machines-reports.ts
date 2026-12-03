@@ -377,25 +377,24 @@ export class MachinesSteps {
             state: state(!this.awaited.size),
             part: read / all,
           };
-    const steps = [mine];
+    // The server the report is about is most of the wait, the old chains' sizes the next; printing is a moment.
+    const steps: Step[] = [{ ...mine, weight: 3 }];
     if (this.others.length) {
       const of = this.others.length;
       const kept = !this.othersKept ? '' : this.othersKept === of ? ' (из памяти)' : ` (${this.othersKept} из памяти)`;
       steps.push({ text: `Остальные серверы, для старых цепочек — ${this.othersRead} из ${of}${kept}`, state: state(this.othersRead === of), part: this.othersRead / of });
     }
     const sizes = this.sizes;
-    steps.push(
-      !sizes
-        ? { text: 'Размеры старых цепочек', state: 'next' }
-        : !sizes.of
-          ? { text: 'Размеры старых цепочек — читать нечего', state: 'done' }
-          : {
-              text: `Размеры старых цепочек — ${sizes.done} из ${sizes.of}${sizes.kept ? ` (${sizes.kept} из памяти)` : ''}`,
-              state: sizes.done >= sizes.of ? 'done' : 'now',
-              part: sizes.done / sizes.of,
-            },
-    );
-    steps.push({ text: 'PDF и Excel', state: this.printing ? 'now' : 'next' });
+    const sized: Step = !sizes
+      ? { text: 'Размеры старых цепочек', state: 'next' }
+      : !sizes.of
+        ? { text: 'Размеры старых цепочек — читать нечего', state: 'done' }
+        : {
+            text: `Размеры старых цепочек — ${sizes.done} из ${sizes.of}${sizes.kept ? ` (${sizes.kept} из памяти)` : ''}`,
+            state: sizes.done >= sizes.of ? 'done' : 'now',
+            part: sizes.done / sizes.of,
+          };
+    steps.push({ ...sized, weight: 2 }, { text: 'PDF и Excel', state: this.printing ? 'now' : 'next' });
     return steps;
   }
 

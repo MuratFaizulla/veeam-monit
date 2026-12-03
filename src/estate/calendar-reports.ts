@@ -11,7 +11,8 @@ import {
 import { retentionFrom } from './evidence';
 import { describeFulls, FullSchedule, fullSchedulesOf, isFullDay } from './full-schedule';
 import { isDisabled } from './job-state';
-import { Answer } from './answer';
+import { Answer, Progress } from './answer';
+import { countedReads, Steps } from './steps';
 import { calendarReportPage } from './calendar-report-page';
 import { retentionWords } from './point-facts';
 import { printedAnswer, STATUS_ICON } from './report-envelope';
@@ -72,17 +73,20 @@ export const readCalendar = async (
   reader: Pick<VeeamEstateReader, 'jobStates' | 'jobConfigurations' | 'repositoryStates' | 'sessionsCreatedAfter' | 'restorePoints' | 'backups' | 'proxies'>,
   at: number,
   timezone: string,
+  /** Told how many of the reads have come back, as each does. */
+  told: (done: number, of: number) => void = () => undefined,
 ): Promise<CalendarReading> => {
   const { year, month } = monthOf(at, timezone);
   const since = new Date(fromServerClock(Date.UTC(year, month, 1), timezone) - HISTORY_DAYS * DAY_MS);
+  const counted = countedReads(7, told);
   const [states, configurations, repositories, sessions, read, backups, proxies] = await Promise.allSettled([
-    reader.jobStates(),
-    reader.jobConfigurations(),
-    reader.repositoryStates(),
-    reader.sessionsCreatedAfter(since),
-    reader.restorePoints(),
-    reader.backups(),
-    reader.proxies(),
+    counted(reader.jobStates()),
+    counted(reader.jobConfigurations()),
+    counted(reader.repositoryStates()),
+    counted(reader.sessionsCreatedAfter(since)),
+    counted(reader.restorePoints()),
+    counted(reader.backups()),
+    counted(reader.proxies()),
   ]);
   if (states.status === 'rejected') throw states.reason;
   if (sessions.status === 'rejected') throw sessions.reason;
@@ -468,6 +472,10 @@ const verdictOf = (findings: CalendarFinding[]): CalendarReport['verdict'] => {
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
+/** The calendar's steps: the server's seven reads, counted as they come back, and the PDF. */
+const calendarSteps = (server: string, progress?: Progress) =>
+  new Steps({ read: `${escapeHtml(server)}: задания, запуски, точки и прокси`, pdf: 'PDF' }, progress, { read: 4 });
+
 /**
  * The Calendar report, read and printed when somebody asks for one server's
  * month: `/calendar`, or `/calendar name` for another server than the
@@ -478,6 +486,8 @@ const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', '�
 @Injectable()
 export class CalendarReports {
   private readonly timezone: string;
+  /** How long each server's calendar took last time, from asked to sent. */
+  private readonly took = new Map<string, number>();
 
   constructor(
     config: ConfigService,
@@ -486,18 +496,32 @@ export class CalendarReports {
     this.timezone = config.getOrThrow<AppConfig['telegram']>('telegram').timezone;
   }
 
-  /** The month of `estate`, asked for: said at once to be coming, the PDF to follow. */
+  /** The month of `estate`, asked for: said at once to be coming, step by step, the PDF to follow. */
   asked(estate: ServerEstate): Answer {
+    const what = `календарь заданий ${escapeHtml(estate.name)}`;
+    const before = this.took.get(estate.name);
     return {
-      text: `⏳ <b>Готовлю календарь заданий ${escapeHtml(estate.name)}</b> — это 10–30 секунд.`,
-      later: () => this.answer(estate),
+      text: `⏳ <b>Готовлю ${what}</b> — это 10–30 секунд.`,
+      waiting: {
+        what,
+        steps: calendarSteps(estate.name).steps,
+        ...(before !== undefined ? { before } : {}),
+        note: 'PDF придёт сюда, а бот пока отвечает на другие команды.',
+        sent: 'PDF ниже.',
+        took: (ms) => this.took.set(estate.name, ms),
+      },
+      later: (progress) => this.answer(estate, progress),
     };
   }
 
   /** The month of `estate` as a PDF, and under it the verdict and what to look at first. */
-  async answer(estate: ServerEstate): Promise<Answer> {
+  async answer(estate: ServerEstate, progress?: Progress): Promise<Answer> {
     const at = Date.now();
-    const report = calendarOf(await readCalendar(estate.name, estate.reader, at, this.timezone));
+    const steps = calendarSteps(estate.name, progress);
+    steps.begin('read');
+    const reading = await readCalendar(estate.name, estate.reader, at, this.timezone, (done, of) => steps.count('read', done, of));
+    steps.begin('pdf');
+    const report = calendarOf(reading);
     const content = await this.printer.print(calendarReportPage(report, at, this.timezone));
     const month = `${MONTHS[report.month]} ${report.year}`;
     return {

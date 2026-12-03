@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { AppConfig } from '../config/configuration';
 import { VeeamEstateReader } from '../veeam/estate-reader.service';
 import { VeeamRepositoryState, VeeamRestorePoint, VeeamSession } from '../veeam/types';
-import { Answer } from './answer';
-import { printedAnswer, STATUS_ICON, STATUS_WORD } from './report-envelope';
+import { Answer, Progress } from './answer';
+import { printedAnswer, stampOf, STATUS_ICON, STATUS_WORD } from './report-envelope';
 import { ReportPrinter } from './report-printer';
 import { reportPage } from './repository-report-page';
 import { RepositoryReading, RepositoryReport, reportOf, repositoriesNamed, ServerReading, tb } from './repository-report';
@@ -12,6 +12,7 @@ import { jobsWriting, writesTo } from './repository-writers';
 import { loadOf } from './run-speed';
 import { ServerEstates } from './server-estates';
 import { settled, valueOf } from './settled';
+import { Steps } from './steps';
 import { escapeHtml } from '../telegram/format';
 import { plural } from '../telegram/time';
 
@@ -56,6 +57,10 @@ export class RepositoryReports {
   private readonly config: AppConfig['report'];
   private readonly timezone: string;
   private kept?: RepositoryReading;
+  /** Where the reading under way has got on each server, and who is shown it. */
+  private under?: { stages: Map<string, ServerStage>; shown: Set<() => void> };
+  /** How long the report took last time it read every server, from asked to sent. */
+  private tookRead?: number;
   private reading?: Promise<RepositoryReading>;
   /** Each server's repositories as its cycle last read them. */
   private readonly seen = new Map<string, VeeamRepositoryState[]>();
@@ -74,8 +79,32 @@ export class RepositoryReports {
    * get their own pages and no cover. A name that matches none is answered
    * with the names there are.
    */
-  async answer(query: string): Promise<Answer> {
-    const report = reportOf(await this.read(), this.config.sites, this.timezone);
+  async answer(query: string, progress?: Progress): Promise<Answer> {
+    const steps = repositorySteps(progress);
+    const fresh = this.fresh();
+    let reading: RepositoryReading;
+    if (fresh) {
+      steps.done('servers', `Данные с серверов — из памяти, прочитаны ${stampOf(fresh.at, this.timezone).slice(-5)}`);
+      reading = fresh;
+    } else {
+      const show = () => {
+        if (!this.under) return;
+        const now = serversStep(this.under.stages);
+        if (now.done) steps.done('servers', now.text);
+        else steps.begin('servers', now.text, now.part);
+      };
+      const read = this.read();
+      this.under?.shown.add(show);
+      show();
+      try {
+        reading = await read;
+      } finally {
+        this.under?.shown.delete(show);
+      }
+      steps.done('servers', `Серверы — ${reading.servers.length} из ${reading.servers.length}`);
+    }
+    steps.begin('pdf');
+    const report = reportOf(reading, this.config.sites, this.timezone);
     const asked = query.trim();
     const chosen = repositoriesNamed(report, asked);
     if (asked && !chosen.length) return noSuch(asked, report);
@@ -154,7 +183,17 @@ export class RepositoryReports {
     // Nothing seen yet, the minute after a start, is no reason to refuse a name: it is said as typed.
     if (asked && !chosen.length && known.repositories.length) return noSuch(asked, known);
     const names = !asked ? [] : chosen.length ? chosen.map((repository) => repository.short) : [asked];
+    const what = names.length ? `отчёт: ${names.map((name) => escapeHtml(name)).join(', ')}` : 'отчёт по всем репозиториям';
+    const fresh = this.fresh();
     return {
+      waiting: {
+        what,
+        steps: repositorySteps().steps,
+        ...(!fresh && this.tookRead !== undefined ? { before: this.tookRead } : {}),
+        note: fresh ? 'Данные собраны недавно — PDF будет через несколько секунд.' : 'PDF придёт сюда, а бот пока отвечает на другие команды.',
+        sent: 'PDF ниже.',
+        ...(!fresh ? { took: (ms: number) => (this.tookRead = ms) } : {}),
+      },
       text: [
         names.length ? `⏳ <b>Готовлю отчёт: ${names.map((name) => escapeHtml(name)).join(', ')}</b>` : '⏳ <b>Готовлю отчёт по всем репозиториям</b>',
         '',
@@ -162,7 +201,7 @@ export class RepositoryReports {
           ? ['Данные собраны недавно — PDF будет через несколько секунд.']
           : ['Собираю данные со всех серверов Veeam — это 1–2 минуты.', 'PDF придёт сюда, а бот пока отвечает на другие команды.']),
       ].join('\n'),
-      later: () => this.answer(query),
+      later: (progress) => this.answer(query, progress),
     };
   }
 
@@ -187,12 +226,24 @@ export class RepositoryReports {
     const fresh = this.fresh();
     if (fresh) return fresh;
     if (!this.reading) {
+      const under = { stages: new Map(this.estates.all.map((estate): [string, ServerStage] => [estate.name, { stage: 'lists' }])), shown: new Set<() => void>() };
+      this.under = under;
       this.reading = (async () => {
         const since = new Date(Date.now() - this.config.days * 86_400_000);
-        const servers = await Promise.all(this.estates.all.map((estate) => readServer(estate.name, estate.reader, since)));
+        const servers = await Promise.all(
+          this.estates.all.map((estate) =>
+            readServer(estate.name, estate.reader, since, (stage) => {
+              under.stages.set(estate.name, stage);
+              for (const show of under.shown) show();
+            }),
+          ),
+        );
         for (const server of servers) if (server.error) this.logger.warn(`Repository report: ${server.server} read in part: ${server.error}`);
         return { at: Date.now(), days: this.config.days, servers };
-      })().finally(() => (this.reading = undefined));
+      })().finally(() => {
+        this.reading = undefined;
+        if (this.under === under) this.under = undefined;
+      });
       this.kept = await this.reading;
       return this.kept;
     }
@@ -234,8 +285,15 @@ export const fullSessionsOf = (points: VeeamRestorePoint[]): Map<string, boolean
  * that answered its repositories and then timed out on its jobs is still
  * worth a line about its free space.
  */
-export const readServer = async (server: string, reader: VeeamEstateReader, since: Date): Promise<ServerReading> => {
+export const readServer = async (
+  server: string,
+  reader: VeeamEstateReader,
+  since: Date,
+  /** Told where the reading has got: the lists, the runs' logs and the backups' files counted, the end. */
+  told: (stage: ServerStage) => void = () => undefined,
+): Promise<ServerReading> => {
   const reading: ServerReading = { server, repositories: [], jobs: [], attempts: [], loads: [], working: [], backups: [] };
+  told({ stage: 'lists' });
   try {
     reading.repositories = await reader.repositoryStates();
     reading.jobs = await jobsWriting(reader);
@@ -266,7 +324,15 @@ export const readServer = async (server: string, reader: VeeamEstateReader, sinc
       if (session.endTime && list.length < LOAD_ATTEMPTS) measured.set(session.jobId, [...list, session]);
     }
     const asked = [...measured.values()].flat();
-    const loads = await settled(asked, async (session) => loadOf((await reader.sessionLog(session.id)).map((record) => record.title ?? '')));
+    let logs = 0;
+    told({ stage: 'logs', done: 0, of: asked.length });
+    const loads = await settled(asked, async (session) => {
+      try {
+        return loadOf((await reader.sessionLog(session.id)).map((record) => record.title ?? ''));
+      } finally {
+        told({ stage: 'logs', done: ++logs, of: asked.length });
+      }
+    });
     reading.loads = asked.flatMap((session, index) => {
       const load = valueOf(loads[index]);
       return load ? [{ jobId: session.jobId, load }] : [];
@@ -278,7 +344,15 @@ export const readServer = async (server: string, reader: VeeamEstateReader, sinc
 
     const backups = (await reader.backups()).filter((backup) => backup.id);
     // A backup whose files cannot be read is still listed, with no size.
-    const files = await settled(backups, (backup) => reader.backupFiles(backup.id as string));
+    let listed = 0;
+    told({ stage: 'files', done: 0, of: backups.length });
+    const files = await settled(backups, async (backup) => {
+      try {
+        return await reader.backupFiles(backup.id as string);
+      } finally {
+        told({ stage: 'files', done: ++listed, of: backups.length });
+      }
+    });
     reading.backups = backups.map((backup, index) => {
       const its = valueOf(files[index]) ?? [];
       const newest = its.map((file) => file.creationTime ?? '').sort().pop();
@@ -294,8 +368,42 @@ export const readServer = async (server: string, reader: VeeamEstateReader, sinc
   } catch (error) {
     reading.error = (error as Error).message;
   }
+  told({ stage: 'done' });
   return reading;
 };
+
+/** Where reading one server for the report has got. */
+export type ServerStage = { stage: 'lists' } | { stage: 'done' } | { stage: 'logs' | 'files'; done: number; of: number };
+
+/** How much of a server's reading a stage stands for, for the bar: the lists, then the logs, then the files. */
+const shareOf = (stage: ServerStage): number =>
+  stage.stage === 'done' ? 1 : stage.stage === 'lists' ? 0.1 : stage.stage === 'logs' ? 0.1 + (0.4 * stage.done) / Math.max(1, stage.of) : 0.5 + (0.5 * stage.done) / Math.max(1, stage.of);
+
+/** «журналы запусков — 3 из 12». */
+const stageWords = (stage: ServerStage): string =>
+  stage.stage === 'logs'
+    ? `журналы запусков — ${stage.done} из ${stage.of}`
+    : stage.stage === 'files'
+      ? `файлы бэкапов — ${stage.done} из ${stage.of}`
+      : 'репозитории, задания и запуски';
+
+/**
+ * The servers' step as it stands: how many are read, and where each one still
+ * being read has got, a line each.
+ */
+export const serversStep = (stages: ReadonlyMap<string, ServerStage>): { text: string; part: number; done: boolean } => {
+  const all = [...stages];
+  const read = all.filter(([, stage]) => stage.stage === 'done').length;
+  const awaited = all.filter(([, stage]) => stage.stage !== 'done');
+  return {
+    text: [`Серверы — ${read} из ${all.length}`, ...awaited.map(([server, stage]) => `   · ${escapeHtml(server)}: ${stageWords(stage)}`)].join('\n'),
+    part: all.length ? all.reduce((sum, [, stage]) => sum + shareOf(stage), 0) / all.length : 1,
+    done: !awaited.length,
+  };
+};
+
+/** The report's steps: every server read, or the reading kept, and the PDF. */
+const repositorySteps = (progress?: Progress) => new Steps({ servers: 'Серверы: репозитории, задания, запуски и файлы бэкапов', pdf: 'PDF' }, progress, { servers: 9 });
 
 /** A name that matches no repository, answered with the names there are. */
 const noSuch = (asked: string, report: RepositoryReport): Answer => ({

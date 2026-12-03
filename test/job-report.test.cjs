@@ -939,13 +939,18 @@ test('the 📄 Button under a Job card says the report is coming, then sends it 
   await commands.settled();
 
   const [note] = w.api.sent();
+  // Its steps, none begun: its points are the last scan's, so it reads none of them.
   assert.equal(note.text, [
     '⏳ <b>Готовлю отчёт по заданию</b>',
+    '⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜',
     '',
-    // Its points are the last scan's: it reads none.
-    'Читаю запуски и машины за 30 дней — это около 10 секунд.',
+    '▫️ Запуски и машины за 30 дней',
+    '▫️ Репозиторий, файлы бэкапов и соседи',
+    '▫️ PDF',
+    '',
     'PDF придёт сюда, а бот пока отвечает на другие команды.',
   ].join('\n'));
+  assert.match(w.api.of('editMessageText').at(-1).text, /^✅ <b>Готово: отчёт по заданию<\/b> — за \d+ с\. PDF ниже\.$/);
   const order = w.api.calls.map((call) => call.method).filter((method) => method === 'sendMessage' || method === 'sendDocument');
   assert.deepEqual(order, ['sendMessage', 'sendDocument'], 'сначала «готовлю», потом файл');
   assert.ok(w.api.of('sendChatAction').some((call) => call.action === 'upload_document'));

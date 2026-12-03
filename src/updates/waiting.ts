@@ -21,6 +21,9 @@ const TICK_MS = 8_000;
 
 const MARK: Record<Step['state'], string> = { done: '✅', now: '⏳', next: '▫️' };
 const CELLS = 10;
+/** The bar's cells, done and to come: coloured squares, as easy to see on a phone as on a desktop. */
+const FILLED = '🟩';
+const EMPTY = '⬜';
 
 /** «9 с», «1 мин 5 с». */
 export const durationWords = (ms: number): string => {
@@ -30,11 +33,17 @@ export const durationWords = (ms: number): string => {
   return `${Math.floor(seconds / 60)} мин${rest ? ` ${rest} с` : ''}`;
 };
 
-/** How much of the steps is done, as ten cells: a step under way counts what of it is counted. */
+/**
+ * How much of the steps is done, as ten cells: each step by its weight — reading
+ * every server is most of a report, printing it a moment — and a step under way
+ * by what of it is counted.
+ */
 const barOf = (steps: readonly Step[]): string => {
-  const done = steps.reduce((sum, step) => sum + (step.state === 'done' ? 1 : step.state === 'now' ? Math.min(1, Math.max(0, step.part ?? 0)) : 0), 0);
-  const filled = steps.length ? Math.floor((done / steps.length) * CELLS) : 0;
-  return '▰'.repeat(filled) + '▱'.repeat(CELLS - filled);
+  const weight = (step: Step) => step.weight ?? 1;
+  const all = steps.reduce((sum, step) => sum + weight(step), 0);
+  const done = steps.reduce((sum, step) => sum + weight(step) * (step.state === 'done' ? 1 : step.state === 'now' ? Math.min(1, Math.max(0, step.part ?? 0)) : 0), 0);
+  const filled = all ? Math.floor((done / all) * CELLS) : 0;
+  return FILLED.repeat(filled) + EMPTY.repeat(CELLS - filled);
 };
 
 /** The message while the report is made, `elapsed` after it was asked for. */

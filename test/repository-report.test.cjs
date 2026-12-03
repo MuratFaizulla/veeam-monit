@@ -450,7 +450,9 @@ test('/repos says at once that the report is coming, then sends it as a PDF, sho
   await answered(w, '/repos');
 
   const [note] = w.api.sent();
-  assert.match(note.text, /^⏳ <b>Готовлю отчёт по всем репозиториям<\/b>\n\nСобираю данные со всех серверов Veeam — это 1–2 минуты\./);
+  assert.match(note.text, /^⏳ <b>Готовлю отчёт по всем репозиториям<\/b>\n(?:⬜){10}\n\n▫️ Серверы: репозитории, задания, запуски и файлы бэкапов\n▫️ PDF\n\nPDF придёт сюда, а бот пока отвечает на другие команды\.$/u);
+  // The same message, once the PDF is sent.
+  assert.match(w.api.of('editMessageText').at(-1).text, /^✅ <b>Готово: отчёт по всем репозиториям<\/b> — за \d+ с\. PDF ниже\.$/);
   const order = w.api.calls.map((call) => call.method);
   assert.ok(order.indexOf('sendMessage') < order.indexOf('sendDocument'), 'сначала «готовлю», потом файл');
   assert.ok(w.api.of('sendChatAction').some((call) => call.action === 'upload_document'), 'видно, что бот отправляет файл');
@@ -523,10 +525,13 @@ test('the 📄 key asks which report, then offers every repository by site, and 
   const chosen = await keyed(w, '🗄 BKP01');
   const note = w.api.sent().at(-1);
   assert.match(note.text, /^⏳ <b>Готовлю отчёт: BKP01<\/b>/);
-  assert.deepEqual(labels(note.reply_markup)[0], ['🖥 Серверы', '📄 Отчёт'], 'и главное меню вернулось');
-  assert.equal(note.reply_parameters.message_id, chosen);
+  // Telegram edits no message a keyboard came under: the main menu comes with the PDF.
+  assert.equal(note.reply_markup, undefined);
   await w.commands.settled();
-  assert.match(w.api.of('sendDocument')[0].document.filename, /^Репозиторий BKP01 /);
+  const [file] = w.api.of('sendDocument');
+  assert.match(file.document.filename, /^Репозиторий BKP01 /);
+  assert.deepEqual(labels(file.reply_markup)[0], ['🖥 Серверы', '📄 Отчёт'], 'и главное меню вернулось');
+  assert.equal(file.reply_parameters.message_id, chosen);
 });
 
 test('a name that matches no repository is said at once, with the names there are, and nothing is read', async () => {
@@ -567,6 +572,19 @@ test('a second /repos within half an hour is a matter of seconds, and asks Veeam
   assert.match(w.api.sent()[0].text, /Данные собраны недавно — PDF будет через несколько секунд\./);
   assert.equal(w.asked.length, reads);
   assert.equal(w.api.of('sendDocument').length, 1);
+});
+
+test('the servers\' step says how many are read and where each one still being read has got', () => {
+  const { serversStep } = require('../dist/estate/repository-reports');
+  const now = serversStep(new Map([
+    ['veeam01ast01', { stage: 'files', done: 120, of: 310 }],
+    ['veam01baas01', { stage: 'done' }],
+    ['srv-vbr-alm-dc', { stage: 'logs', done: 3, of: 12 }],
+  ]));
+  assert.equal(now.text, ['Серверы — 1 из 3', '   · veeam01ast01: файлы бэкапов — 120 из 310', '   · srv-vbr-alm-dc: журналы запусков — 3 из 12'].join('\n'));
+  assert.equal(now.done, false);
+  assert.ok(now.part > 0.5 && now.part < 0.7, String(now.part));
+  assert.deepEqual(serversStep(new Map([['a', { stage: 'done' }]])), { text: 'Серверы — 1 из 1', part: 1, done: true });
 });
 
 /* ------------------------------------------------------------------ *
