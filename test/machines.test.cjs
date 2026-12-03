@@ -245,6 +245,22 @@ test('an import a server has not rescanned is the live chain of its folder, howe
   assert.equal(hidden.imported, 1);
 });
 
+test('one machine kept on two servers that added its vCenter by name and by address is a double', () => {
+  // dc01alm01: 123's TTC_MGMT_MS_OLD on vc01alm01mgmt, 66's TTC_ALM_MGMT.DC on 10.20.0.3 — the same vCenter, the same moref.
+  const server = (name, job, host, id) => ({
+    server: name,
+    repositories: [],
+    backups: [{ id: `b-${name}`, name: job, jobId: `j-${name}`, points: points('dc01alm01_prod', 11) }],
+    jobs: [backupJob(`j-${name}`, job, { includes: [{ ...include('dc01alm01_prod', host), id }], tasks: [{ name: 'dc01alm01_prod', result: 'success' }] })],
+  });
+  const one = machinesReportOf({ at: AT, servers: [server('veam01baas01', 'TTC_MGMT_MS_OLD', 'vc01alm01mgmt.alm01.mgmt.cloudttc.kz', 'vm-101'), server('srv-vbr-alm-dc', 'TTC_ALM_MGMT.DC', '10.20.0.3', 'vm-101')], scope: ['veam01baas01', 'srv-vbr-alm-dc'] });
+  assert.deepEqual(one.twice, [{ vm: 'dc01alm01_prod', vcenter: 'vc01alm01mgmt.alm01.mgmt.cloudttc.kz / 10.20.0.3', jobs: ['veam01baas01: TTC_MGMT_MS_OLD', 'srv-vbr-alm-dc: TTC_ALM_MGMT.DC'], manual: false }]);
+  assert.match(one.findings.map((finding) => finding.title).join(), /1 ВМ стоит в двух заданиях по расписанию/);
+  // A machine of the same name with another id on another vCenter is another machine.
+  const two = machinesReportOf({ at: AT, servers: [server('veam01baas01', 'A', 'vc01', 'vm-101'), server('srv-vbr-alm-dc', 'B', '10.20.0.3', 'vm-555')], scope: ['veam01baas01', 'srv-vbr-alm-dc'] });
+  assert.deepEqual(two.twice, []);
+});
+
 test('a job whose configuration and runs were not read takes no machine out', () => {
   const server = veeam01();
   server.jobs = [backupJob('j1', 'WEB_daily', { includes: [], tasks: undefined })];
@@ -255,6 +271,9 @@ test('a job whose configuration and runs were not read takes no machine out', ()
 test('a server not read in full is said above the old chains: its live chains may be among them', () => {
   const reading = twoServers();
   reading.servers[1].error = 'бэкапы: timeout of 30000ms exceeded';
+  reading.servers[1].chainsIncomplete = true;
+  // One job's configuration missing says nothing of the chains.
+  reading.servers[0].error = 'настройки 1 заданий не прочитаны';
   const report = machinesReportOf(reading);
   assert.deepEqual(report.hidden.unread, ['veeam02']);
   assert.match(machinesReportPage(report, TZ), /Не все серверы прочитаны:<\/b> veeam02/);
