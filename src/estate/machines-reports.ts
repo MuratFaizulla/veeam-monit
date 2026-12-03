@@ -155,7 +155,9 @@ export const readMachinesServer = async (
       ...(retention ? { retention: retentionWords(retention) } : {}),
       ...(config?.storage?.backupRepositoryId ? { repositoryId: config.storage.backupRepositoryId } : {}),
       includes: (config?.virtualMachines?.includes ?? []).flatMap((include) =>
-        include.name ? [{ name: include.name, host: include.hostName ?? '', type: include.type ?? '', ...(bytesOf(include.size) !== undefined ? { size: bytesOf(include.size) } : {}) }] : [],
+        include.name
+          ? [{ name: include.name, host: include.hostName ?? '', type: include.type ?? '', ...(bytesOf(include.size) !== undefined ? { size: bytesOf(include.size) } : {}), ...(include.objectId ? { id: include.objectId } : {}) }]
+          : [],
       ),
       ...(run && first
         ? { lastRun: { at: Date.parse(first.startedAt), result: run.result } }
@@ -168,6 +170,7 @@ export const readMachinesServer = async (
     };
   });
   if (failed.length) reading.error = failed.join('; ');
+  if ([states, repositories, backups, points].some((one) => one.status === 'rejected')) reading.chainsIncomplete = true;
   return reading;
 };
 

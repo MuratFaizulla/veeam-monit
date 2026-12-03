@@ -27,6 +27,8 @@ export interface MachinesInclude {
   type: string;
   /** Bytes, read from Veeam's own wording of it; absent when that could not be read. */
   size?: number;
+  /** Its id in the vCenter: the same however the vCenter is added to Veeam, by name or by address. */
+  id?: string;
 }
 
 /** One machine of a session: how it went, and in Veeam's words why. */
@@ -98,6 +100,11 @@ export interface MachinesServer {
   address?: string;
   /** Why it could not be read in full; what was read before it is kept. */
   error?: string;
+  /**
+   * Set when what tells a live chain from an old one was not read in full — the jobs, the
+   * repositories, the backups or the points — rather than, say, one job's configuration.
+   */
+  chainsIncomplete?: boolean;
   jobs: MachinesJob[];
   repositories: MachinesRepository[];
   backups: MachinesBackup[];
@@ -122,6 +129,8 @@ export interface MachineRow {
   /** The vCenter or vCloud Director it is on; '' when no include says. */
   vcenter: string;
   vm: string;
+  /** Its id in the vCenter, when the job names it by itself. */
+  objectId?: string;
   /** How the job names it, when not by itself: «из ttc_main_vdc». */
   via?: string;
   job: string;
@@ -285,24 +294,24 @@ const machinesOf = (
   job: MachinesJob,
   points: Map<string, { count: number; newest: number }> | undefined,
   vapps: ReadonlySet<string> = new Set(),
-): Array<{ name: string; via?: string; host: string; size?: number }> => {
+): Array<{ name: string; via?: string; host: string; size?: number; id?: string }> => {
   const containers = job.includes.filter((include) => include.type.toLowerCase() !== 'virtualmachine');
   const viaOf = (host: string) => {
     const on = containers.filter((container) => !host || container.host === host);
     return on.length === 1 ? `из ${on[0].name}` : containers.length ? `из ${containers.map((container) => container.name).join(', ')}` : undefined;
   };
-  const hostOf = (name: string): { host: string; size?: number } => {
+  const hostOf = (name: string): { host: string; size?: number; id?: string } => {
     const own = job.includes.find((include) => same(include.name, name));
-    if (own) return { host: own.host, size: own.size };
+    if (own) return { host: own.host, size: own.size, ...(own.id ? { id: own.id } : {}) };
     const hosts = [...new Set(job.includes.map((include) => include.host).filter(Boolean))];
     return { host: hosts.length === 1 ? hosts[0] : '' };
   };
-  const out = new Map<string, { name: string; via?: string; host: string; size?: number }>();
+  const out = new Map<string, { name: string; via?: string; host: string; size?: number; id?: string }>();
   const add = (name: string) => {
     if (!name || out.has(name.toLowerCase())) return;
-    const { host, size } = hostOf(name);
+    const { host, size, id } = hostOf(name);
     const named = job.includes.some((include) => same(include.name, name) && include.type.toLowerCase() === 'virtualmachine');
-    out.set(name.toLowerCase(), { name, host, ...(size !== undefined ? { size } : {}), ...(named ? {} : { via: viaOf(host) }) });
+    out.set(name.toLowerCase(), { name, host, ...(size !== undefined ? { size } : {}), ...(named && id ? { id } : {}), ...(named ? {} : { via: viaOf(host) }) });
   };
   // A job that names its machines one by one backs up those. A vCloud run also has a task for
   // the vApp that holds them, and two jobs taking different machines of one vApp each have it.
@@ -328,7 +337,7 @@ const rowOf = (
   at: number,
   server: MachinesServer,
   job: MachinesJob,
-  machine: { name: string; via?: string; host: string; size?: number },
+  machine: { name: string; via?: string; host: string; size?: number; id?: string },
   points: { count: number; newest: number } | undefined,
   repository: string,
 ): MachineRow => {
@@ -338,6 +347,7 @@ const rowOf = (
     server: server.server,
     vcenter: machine.host,
     vm: machine.name,
+    ...(machine.id ? { objectId: machine.id } : {}),
     ...(machine.via ? { via: machine.via } : {}),
     job: job.name,
     kind,
@@ -469,7 +479,7 @@ const classify = (reading: MachinesReading): { found: Found[]; hidden: MachinesR
     const outside = group.every((view) => !view.backup.repositoryId || NO_REPOSITORY.test(view.backup.repositoryId));
     found.push({ kind: outside ? 'outside' : enabledNames.has(group[0].backup.name.toLowerCase()) ? 'stale' : 'deleted', group });
   }
-  const unread = reading.servers.filter((server) => server.error).map((server) => server.server);
+  const unread = reading.servers.filter((server) => server.chainsIncomplete).map((server) => server.server);
   return { found, hidden: { growing, carriedOn: [...carriedOn].sort(), imported, unread } };
 };
 
@@ -594,17 +604,27 @@ export const machinesReportOf = (reading: MachinesReading): MachinesReport => {
 
   // The same machine kept by two backup jobs — on one server, or across them. A replica or a
   // copy beside a backup is by design; a job run by hand is shown, marked, and not a problem.
-  const kept = new Map<string, MachineRow[]>();
-  for (const row of rows) {
-    if (!primary(row.kind)) continue;
-    const key = `${row.vcenter.toLowerCase()}|${row.vm.toLowerCase()}`;
-    kept.set(key, [...(kept.get(key) ?? []), row]);
+  // One machine is one name on one vCenter — or one name with one id there, since a server may
+  // have the vCenter added by its address and another by its name: 10.20.0.3 and vc01alm01mgmt.
+  const byName = new Map<string, MachineRow[]>();
+  for (const row of rows) if (primary(row.kind)) byName.set(row.vm.toLowerCase(), [...(byName.get(row.vm.toLowerCase()) ?? []), row]);
+  const sameMachine = (a: MachineRow, b: MachineRow) =>
+    a.objectId && b.objectId ? a.objectId === b.objectId : a.vcenter.toLowerCase() === b.vcenter.toLowerCase();
+  const kept: MachineRow[][] = [];
+  for (const named of byName.values()) {
+    const clusters: MachineRow[][] = [];
+    for (const row of named) {
+      const into = clusters.find((cluster) => cluster.some((other) => sameMachine(row, other)));
+      if (into) into.push(row);
+      else clusters.push([row]);
+    }
+    kept.push(...clusters);
   }
-  const twice = [...kept.values()]
+  const twice = kept
     .filter((of) => new Set(of.map((row) => `${row.server}|${row.job}`)).size > 1 && of.some((row) => !row.manual))
     .map((of) => ({
       vm: of[0].vm,
-      vcenter: of[0].vcenter,
+      vcenter: [...new Set(of.map((row) => row.vcenter).filter(Boolean))].join(' / '),
       // The scheduled jobs first: they are the ones that back it up every night.
       jobs: [...of].sort((a, b) => Number(a.manual) - Number(b.manual)).map((row) => `${every ? `${row.server}: ` : ''}${row.job}${row.manual ? ' (вручную)' : ''}`),
       manual: of.filter((row) => !row.manual).length < 2,

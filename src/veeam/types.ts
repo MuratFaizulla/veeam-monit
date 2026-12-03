@@ -226,6 +226,8 @@ export interface VeeamBackupWindow {
 /** One protected object, as the job configuration names it. */
 export interface VeeamJobObject {
   name?: string;
+  /** Its id where it lives: a vSphere moref, `vm-1486`, or a vCloud urn. The same whatever name the vCenter is added under. */
+  objectId?: string;
   /** The host it lives on, which is what an operator recognises it by. */
   hostName?: string;
   type?: string;
