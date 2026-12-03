@@ -196,7 +196,14 @@ export interface MachinesReport {
   twice: Array<{ vm: string; vcenter: string; jobs: string[]; manual: boolean }>;
   chains: OldChain[];
   /** What the old chains leave out, and why. */
-  hidden: { growing: number; carriedOn: string[] };
+  hidden: {
+    growing: number;
+    carriedOn: string[];
+    /** Listed as imported here, and the same points as a chain a live job writes on another server. */
+    imported: number;
+    /** Servers not read in full: a live chain of theirs may be among the old ones. */
+    unread: string[];
+  };
   findings: MachinesFinding[];
   verdict: { status: 'ok' | 'warn' | 'crit'; text: string };
 }
@@ -300,7 +307,9 @@ const machinesOf = (
   // A job that names its machines one by one backs up those. A vCloud run also has a task for
   // the vApp that holds them, and two jobs taking different machines of one vApp each have it.
   const oneByOne = job.includes.length > 0 && !containers.length;
-  if (!oneByOne) for (const task of job.tasks ?? []) if (!vapps.has(task.name.toLowerCase())) add(task.name);
+  // A vApp's task that failed says so of its machines, which have tasks of their own.
+  const vappTask = (task: MachinesTask) => vapps.has(task.name.toLowerCase()) || /^Failed to process the following VMs/i.test(task.reason ?? '');
+  if (!oneByOne) for (const task of job.tasks ?? []) if (!vappTask(task)) add(task.name);
   for (const include of job.includes) if (include.type.toLowerCase() === 'virtualmachine') add(include.name);
   if (!job.tasks?.length && containers.length && points) {
     // The newest day of its points: what it took the last time it ran.
@@ -360,7 +369,11 @@ const rowOf = (
     return state(
       'warn',
       `точка старая · ${ageWords(at - points.newest)}`,
-      job.dueSince === undefined || (job.lastRun && job.lastRun.at >= job.dueSince - SLACK) ? 'запуск задания её не взял' : 'запуск по расписанию не состоялся',
+      job.lastRun?.result === 'failed'
+        ? 'последний запуск задания упал'
+        : job.dueSince === undefined || (job.lastRun && job.lastRun.at >= job.dueSince - SLACK)
+          ? 'запуск задания её не взял'
+          : 'запуск по расписанию не состоялся',
     );
   }
   return state('ok', 'свежая');
@@ -381,10 +394,15 @@ interface View {
 
 /**
  * The chains on the repositories, each once however many servers list it,
- * and whether anything still writes to it. Two servers' views are one chain
- * when they are on one folder, under one name, and their newest points are
- * the same moment: an imported view of a chain has the same files, and so
- * the same points, as the chain its own server writes.
+ * and whether anything still writes to it.
+ *
+ * Two servers' views are one chain when they are in one folder under one
+ * name. Not by their newest points: a server that imported a chain lists it
+ * as it was when it last rescanned the repository, and keeps listing those
+ * points while the server that writes it goes on. Nor by the job's name: a
+ * renamed job writes on under its backup's old name — CLT_KHC_1 Nurly zhol
+ * writes CLT_KHC_ICCT_VM. A chain is live when any server's view of it is a
+ * live job's, or when any of its points is a point of such a view.
  */
 /** The id Veeam gives a backup that is on no repository: a VeeamZIP, an export, an import from a folder. */
 const NO_REPOSITORY = /^0{8}-0{4}-0{4}-0{4}-0{12}$/;
@@ -403,44 +421,56 @@ const classify = (reading: MachinesReading): { found: Found[]; hidden: MachinesR
       newest: backup.points.length ? Math.max(...backup.points.map((point) => point.at)) : undefined,
     }));
   });
+  const whereOf = (view: View) => view.repository?.key ?? `${view.server.server}:${view.backup.repositoryId ?? ''}`;
   const groups = new Map<string, View[]>();
   for (const view of views) {
-    const where = view.repository?.key ?? `${view.server.server}:${view.backup.repositoryId ?? ''}`;
-    // To the second: the server that writes a chain gives its points' times in milliseconds,
-    // a server that imported it the same times cut to whole seconds.
-    const key = `${where}|${view.backup.name.toLowerCase()}|${view.newest === undefined ? '-' : Math.floor(view.newest / 1000)}`;
+    const key = `${whereOf(view)}|${view.backup.name.toLowerCase()}`;
     groups.set(key, [...(groups.get(key) ?? []), view]);
   }
-  const enabledNames = new Set(reading.servers.flatMap((server) => server.jobs.filter((job) => !job.disabled).map((job) => job.name.toLowerCase())));
+  // Every point of a chain a live job writes, by folder, machine and second: the server that
+  // writes a chain gives its points' times in milliseconds, one that imported it cuts them to seconds.
+  const pointKey = (where: string, point: MachinesPoint) => `${where}|${point.name.toLowerCase()}|${Math.floor(point.at / 1000)}`;
+  const livePoints = new Set(views.filter((view) => view.job && !view.job.disabled).flatMap((view) => view.backup.points.map((point) => pointKey(whereOf(view), point))));
+  // The names a live job writes under: its own, and its backup's, which a renamed job keeps.
+  const enabledNames = new Set([
+    ...reading.servers.flatMap((server) => server.jobs.filter((job) => !job.disabled).map((job) => job.name.toLowerCase())),
+    ...views.filter((view) => view.job && !view.job.disabled).map((view) => view.backup.name.toLowerCase()),
+  ]);
   const scoped = new Set(reading.scope);
 
   const found: Found[] = [];
   let growing = 0;
+  let imported = 0;
   const carriedOn = new Set<string>();
   for (const group of groups.values()) {
     // On a repository a server of the report uses.
     if (!group.some((view) => scoped.has(view.server.server))) continue;
     const linked = group.filter((view) => view.job);
     if (linked.some((view) => !view.job?.disabled)) continue;
-    const newest = group.find((view) => view.newest !== undefined)?.newest;
+    if (group.some((view) => view.backup.points.some((point) => livePoints.has(pointKey(whereOf(view), point))))) {
+      imported += 1;
+      continue;
+    }
+    const newest = Math.max(-Infinity, ...group.flatMap((view) => (view.newest === undefined ? [] : [view.newest])));
     const off = linked.find((view) => view.job?.disabled)?.job;
     if (off) {
       // A switched-off job whose chain grew after its last run: another server carries it on.
-      if (newest !== undefined && newest > (off.lastRun?.at ?? 0) + DAY && reading.at - newest < GROWING_DAYS * DAY) {
+      if (Number.isFinite(newest) && newest > (off.lastRun?.at ?? 0) + DAY && reading.at - newest < GROWING_DAYS * DAY) {
         carriedOn.add(off.name);
         continue;
       }
       found.push({ kind: 'disabled', group, off });
       continue;
     }
-    if (newest !== undefined && reading.at - newest < GROWING_DAYS * DAY) {
+    if (Number.isFinite(newest) && reading.at - newest < GROWING_DAYS * DAY) {
       growing += 1;
       continue;
     }
     const outside = group.every((view) => !view.backup.repositoryId || NO_REPOSITORY.test(view.backup.repositoryId));
     found.push({ kind: outside ? 'outside' : enabledNames.has(group[0].backup.name.toLowerCase()) ? 'stale' : 'deleted', group });
   }
-  return { found, hidden: { growing, carriedOn: [...carriedOn].sort() } };
+  const unread = reading.servers.filter((server) => server.error).map((server) => server.server);
+  return { found, hidden: { growing, carriedOn: [...carriedOn].sort(), imported, unread } };
 };
 
 /**
@@ -450,6 +480,21 @@ const classify = (reading: MachinesReading): { found: Found[]; hidden: MachinesR
  */
 export const oldChainViews = (reading: MachinesReading): Array<Array<{ server: string; backupId: string }>> =>
   classify(reading).found.map(({ group }) => group.map((view) => ({ server: view.server.server, backupId: view.backup.id })));
+
+/**
+ * What the folder a chain is in is called: the repository named after the folder, where one
+ * is — a server may attach a share under another repository's name, as 123's BKP06 points at
+ * BKP05's folder — else the one a server of the report calls it, else any.
+ */
+const repositoryNameOf = (group: View[], scoped: ReadonlySet<string>): string | undefined => {
+  const repositories = group.flatMap((view) => (view.repository ? [{ repository: view.repository, scoped: scoped.has(view.server.server) }] : []));
+  const folder = repositories[0]?.repository.key.split(':')[1];
+  return (
+    repositories.find(({ repository }) => folder && repository.name.toLowerCase() === folder)?.repository.name ??
+    repositories.find((one) => one.scoped)?.repository.name ??
+    repositories[0]?.repository.name
+  );
+};
 
 /** The old chains of the report, each once, biggest first within its kind; then the machines taken out of live jobs. */
 export const chainsOf = (reading: MachinesReading): { chains: OldChain[]; hidden: MachinesReport['hidden'] } => {
@@ -461,9 +506,7 @@ export const chainsOf = (reading: MachinesReading): { chains: OldChain[]; hidden
     return {
       kind,
       name: group[0].backup.name,
-      repository:
-        (group.find((view) => scoped.has(view.server.server))?.repository ?? group.find((view) => view.repository)?.repository)?.name ??
-        (kind === 'outside' ? 'вне репозитория' : 'репозиторий не найден'),
+      repository: repositoryNameOf(group, scoped) ?? (kind === 'outside' ? 'вне репозитория' : 'репозиторий не найден'),
       servers: [...new Set(group.map((view) => view.server.server))],
       machines: new Set(richest.map((point) => point.name.toLowerCase())).size,
       points: richest.length,
@@ -478,8 +521,9 @@ export const chainsOf = (reading: MachinesReading): { chains: OldChain[]; hidden
     const byJob = pointsByMachine(server);
     for (const job of server.jobs) {
       if (job.disabled || kindOf(job.type) !== 'Backup') continue;
-      // A job that names a folder or a tag says what is in it only through its newest run.
-      if (!job.tasks?.length && job.includes.some((include) => include.type.toLowerCase() !== 'virtualmachine')) continue;
+      // A job that names a folder or a tag says what is in it only through its newest run; one whose
+      // configuration and runs were not read says nothing, and every machine of its chain would look taken out.
+      if (!job.tasks?.length && (!job.includes.length || job.includes.some((include) => include.type.toLowerCase() !== 'virtualmachine'))) continue;
       const now = new Set(machinesOf(job, byJob.get(job.id), vappsOf(server)).map((machine) => machine.name.toLowerCase()));
       for (const [name, point] of byJob.get(job.id) ?? []) {
         if (now.has(name)) continue;

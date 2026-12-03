@@ -209,7 +209,7 @@ export const chainNote = (chain: OldChain, every: boolean): string => {
 
 const oldChains = (report: MachinesReport, when: Clock): string => {
   const { chains, hidden } = report;
-  if (!chains.length && !hidden.growing && !hidden.carriedOn.length) return '';
+  if (!chains.length && !hidden.growing && !hidden.carriedOn.length && !hidden.imported) return '';
   const total = chains.reduce((sum, chain) => sum + (chain.size ?? 0), 0);
   const unknown = chains.some((chain) => chain.kind !== 'removed' && chain.size === undefined);
   const tiles = CHAIN_KINDS.map(({ kind, title, tone }) => {
@@ -224,8 +224,12 @@ const oldChains = (report: MachinesReport, when: Clock): string => {
   }).join('');
   const notShown = [
     hidden.carriedOn.length ? `${hidden.carriedOn.length} ${plural(hidden.carriedOn.length, 'цепочка отключённого здесь задания', 'цепочки отключённых здесь заданий', 'цепочек отключённых здесь заданий')}, которые продолжает другой сервер (${hidden.carriedOn.map(esc).join(', ')})` : '',
-    hidden.growing ? `${hidden.growing} ${plural(hidden.growing, 'цепочка, которая пополнялась', 'цепочки, которые пополнялись', 'цепочек, которые пополнялись')} последние 14 дней под старыми именами заданий: это живые бэкапы другого сервера` : '',
+    hidden.imported ? `${hidden.imported} ${plural(hidden.imported, 'запись импорта', 'записи импорта', 'записей импорта')} живых цепочек другого сервера: у них те же точки, что у живого задания` : '',
+    hidden.growing ? `${hidden.growing} ${plural(hidden.growing, 'цепочка, которая пополнялась', 'цепочки, которые пополнялись', 'цепочек, которые пополнялись')} последние 14 дней: её кто-то пишет` : '',
   ].filter(Boolean);
+  const unread = hidden.unread.length
+    ? `<div class="g-note crit"><b>Не все серверы прочитаны:</b> ${hidden.unread.map(esc).join(', ')}. Их живые цепочки могли попасть в этот список — ничего не удалять, пока отчёт не соберётся со всех серверов.</div>`
+    : '';
   const idle = (chain: OldChain) => {
     if (!chain.last) return '—';
     const days = Math.floor((report.at - chain.last) / DAY);
@@ -245,7 +249,9 @@ const oldChains = (report: MachinesReport, when: Clock): string => {
   return `<section class="pg oc"><h2 class="g-h2 first">Старые цепочки на диске <small>— ${chains.length} ${plural(chains.length, 'запись', 'записи', 'записей')}${total ? `, ${sizeWords(total)}${unknown ? '+' : ''}` : ''} на репозиториях ${report.every ? 'серверов' : 'этого сервера'}</small></h2>
 <p class="lead">Бэкапы, которые больше не пополняет ни одно включённое задание <b>ни на одном сервере</b>. Сами они не уйдут — лежат и занимают место. Удаляет человек и только после проверки: часть таких цепочек хранят намеренно — номер заявки и срок бывают в описании задания.</p>
 <div class="cv-tiles four">${tiles}</div>
+${unread}
 ${notShown.length ? `<div class="g-note unknown"><b>Не показаны:</b> ${notShown.join('; ')}.</div>` : ''}
+<div class="g-note"><b>Перед удалением</b> проверьте на сервере, где цепочка числится, что её папку не пишет живое задание: запись импорта показывает папку такой, какой она была при последнем rescan.</div>
 ${chains.length ? `<table class="g-table vm oc-t"><thead><tr><th style="width:62mm">Цепочка</th><th style="width:20mm">Репозиторий</th><th class="n" style="width:10mm">ВМ</th><th class="n" style="width:12mm">Точек</th><th style="width:38mm">Точки с – по</th><th class="n" style="width:20mm">Не пополняется</th><th class="n" style="width:16mm">Объём</th><th>Заметка</th></tr></thead>${groups}</table>` : ''}
 </section>`;
 };
