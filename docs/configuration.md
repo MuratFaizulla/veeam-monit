@@ -29,7 +29,8 @@ Every setting is made in `.env`; the full list with comments is in [.env.example
 | `TELEGRAM_ROUTING_MODE` | `single` | `single`, `severity`, `kind` or `job`; see [telegram.md](telegram.md). |
 | `TELEGRAM_ROUTES_FILE` | — | File with explicit routing rules. |
 | `TELEGRAM_CREATE_TOPICS` | `true` | Create the topics that are missing. |
-| `TELEGRAM_EPHEMERAL_ANSWERS` | `true` | Answer a pressed button so only whoever pressed it sees the answer: a job's card, the summary, the status. Reports and the menu are said to everybody. See [Commands](commands.md#answers-for-one). `false` says every answer to everybody, as before. |
+| `TELEGRAM_EPHEMERAL_ANSWERS` | `true` | Answer a pressed button so only whoever pressed it sees the answer: a job's card, the summary, the status. The menu is said to everybody; reports follow `TELEGRAM_EPHEMERAL_REPORTS`. See [Commands](commands.md#answers-for-one). `false` says every answer to everybody, as before. |
+| `TELEGRAM_EPHEMERAL_REPORTS` | `true` | Send a report asked for in General — by a button, a key of the menu or a command — to whoever asked alone: the «⏳ Готовлю…» message, its steps and the files. The bot must be an administrator of the group; where Telegram refuses, the report goes to everybody. See [Commands](commands.md#answers-for-one). `false` sends reports to everybody, as before. |
 | `TELEGRAM_RICH_MESSAGES` | `true` | Send the summary, the alerts and the job card as rich messages, laid out as the PDF reports are: the title with its colour, the verdict set off, sections with tables, a footer. Where Telegram refuses one, the plain message is sent instead. See [Commands](commands.md#rich-messages). `false` sends the plain messages, as before. |
 | `TELEGRAM_TIMEZONE` | the server's time zone | IANA zone for the times in messages. In Docker it defaults to `Asia/Qyzylorda`. |
 
