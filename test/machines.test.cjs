@@ -167,6 +167,26 @@ test('an old chain is one nobody writes on any server; a live one imported from 
   assert.equal(chainNote(old, false), 'числится на: veeam01');
 });
 
+test('a chain another server imported is matched to the second, and a VeeamZIP is on no repository', () => {
+  const reading = twoServers();
+  const [a, b] = reading.servers;
+  // veeam02 writes it and gives its points in milliseconds; veeam01 imported it and gives whole seconds.
+  b.jobs.push(backupJob('k2', 'SPLUNK_OLD', { disabled: true, repositoryId: 'rB', lastRun: { at: AT - 49 * DAY + 500, result: 'success' } }));
+  b.backups.push({ id: 'c3', name: 'SPLUNK_OLD', jobId: 'k2', repositoryId: 'rB', points: [{ name: 's1', at: AT - 49 * DAY + 793 }] });
+  a.backups.push({ id: 'a8', name: 'SPLUNK_OLD', jobId: '00000000-0000-0000-0000-000000000000', repositoryId: 'rA', points: [{ name: 's1', at: AT - 49 * DAY }] });
+  b.jobs.push(backupJob('k3', 'MONTHLY_live', { repositoryId: 'rB' }));
+  b.backups.push({ id: 'c4', name: 'MONTHLY_live', jobId: 'k3', repositoryId: 'rB', points: [{ name: 'q1', at: AT - 28 * DAY + 283 }] });
+  a.backups.push({ id: 'a9', name: 'MONTHLY_live', repositoryId: 'rA', points: [{ name: 'q1', at: AT - 28 * DAY }] });
+  // A VeeamZIP made on veeam01: Veeam gives it the empty repository id.
+  a.backups.push({ id: 'z1', name: 'BaiterekFirewall-2_2026-06-16', repositoryId: '00000000-0000-0000-0000-000000000000', points: [{ name: 'BaiterekFirewall-2', at: AT - 170 * DAY }] });
+
+  const { chains } = chainsOf(reading);
+  const named = (name) => chains.filter((chain) => chain.name === name);
+  assert.deepEqual(named('SPLUNK_OLD').map((chain) => [chain.kind, chain.job, chain.servers.join()]), [['disabled', 'SPLUNK_OLD', 'veeam01,veeam02']]);
+  assert.deepEqual(named('MONTHLY_live'), [], 'a live monthly chain, imported, is not old');
+  assert.deepEqual(named('BaiterekFirewall-2_2026-06-16').map((chain) => [chain.kind, chain.repository]), [['outside', 'вне репозитория']]);
+});
+
 test('an old chain\'s size is read from whichever server lists its files', async () => {
   const reading = twoServers();
   const asked = [];

@@ -190,6 +190,7 @@ export const CHAIN_KINDS: Array<{ kind: ChainKind; title: string; where: string;
   { kind: 'deleted', title: 'Задание удалено', where: 'Home → Backups → Disk (Orphaned) → цепочка → Delete from disk', tone: 'crit' },
   { kind: 'stale', title: 'Старая цепочка живого задания', where: 'Home → Backups → Disk (Orphaned или Imported) → цепочка со старыми датами → Delete from disk. Цепочку с сегодняшними точками не трогать', tone: 'warn' },
   { kind: 'disabled', title: 'Задание отключено', where: 'Home → Backups → Disk → задание → Delete from disk; затем само задание: Jobs → Delete', tone: 'warn' },
+  { kind: 'outside', title: 'Вне репозиториев: VeeamZIP, экспорт, импорт', where: 'Home → Backups → Disk (Exported) или Disk (Imported) → бэкап → Delete from disk', tone: 'warn' },
   { kind: 'removed', title: 'ВМ убрана из задания', where: 'Home → Backups → Disk → задание → раскрыть → ВМ → Delete from disk (только эту ВМ)', tone: 'ok' },
 ];
 
@@ -265,7 +266,7 @@ const STYLE = `
 .muted { color: ${GUIDE.muted}; } .n { text-align: right; white-space: nowrap; }
 b.ok { color: #00873c; } b.warn { color: #c4600a; } b.crit { color: ${GUIDE.failed}; }
 .cv-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 0.25mm solid ${GUIDE.rule}; margin-top: 3.4mm; }
-.cv-tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
+.cv-tiles.four { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 0; }
 .cv-tile { border-left: 0.25mm solid ${GUIDE.rule}; } .cv-tile:first-child { border-left: none; }
 .cv-tk { background: ${GUIDE.head}; color: #fff; font-weight: 500; font-size: 8pt; padding: 1.4mm 2.6mm; }
 .cv-tv { font-size: 18pt; font-weight: 300; line-height: 1.15; padding: 1.4mm 2.6mm 0; } .cv-tv small { font-size: 10pt; color: ${GUIDE.muted}; }
