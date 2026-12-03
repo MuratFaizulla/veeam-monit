@@ -61,7 +61,7 @@ Veeam can already email a report per job session, and its console shows every se
 - 🗄 **Veeam's own configuration backup**, what a lost backup server is rebuilt from: a warning when it failed, went out of date or is not made at all.
 - ⚡ **What held a run back.** A job's card shows the bottleneck Veeam reported (Source, Proxy, Network, Target), the transport mode of every disk (NBD, HotAdd…), the proxies and the repository gateway used, and the machines that took longest.
 - 💻 **The VMs under backup, a server or all of them**: a PDF and an Excel of every VM, its job, its newest restore point and how its last run went; the VMs two jobs keep; and the old chains on the disk nothing adds to any more, with where in Veeam to delete each kind.
-- 📄 **Four PDF reports, asked for in the chat**: a job's last 30 days, with a verdict, every run, its machines and what to do, then every session as Veeam prints it; a job's restore points, five weeks a machine to a row, with missed Fulls, the chains and what they take up on disk; every repository of every server, with backups no job owns, how many jobs write at once hour by hour, and where a new job fits; and one server's month as a calendar, every night as it went or is planned, every job by the day and by the hour, and what runs past the window.
+- 📄 **Four more PDF reports, asked for in the chat**: a job's last 30 days, with a verdict, every run, its machines and what to do, then every session as Veeam prints it; a job's restore points, five weeks a machine to a row, with missed Fulls, the chains and what they take up on disk; every repository of every server, with backups no job owns, how many jobs write at once hour by hour, and where a new job fits; and one server's month as a calendar, every night as it went or is planned, every job by the day and by the hour, and what runs past the window.
 - ⏳ **A report says how far it has got while it is made.** The message «⏳ Готовлю …» is edited step by step — which servers are read, a count within a step («файлы бэкапов — 120 из 310»), a bar of 🟩⬜, the time gone and the time it took last time — and ends «✅ Готово … за 18 с» with the file under it. The VM report waits for less the second time: what a server never answered, old chains' sizes and the other servers' readings are kept for a while.
 - ⌨️ **Commands and a menu** under the input field: digest, a job's card, the reports, a server's calendar, its VMs.
 - 🖥 **Several Veeam servers in one bot**. A server outside the domain can sign in with an account of its own.
@@ -132,6 +132,11 @@ Every minute the bot asks each Veeam server for its jobs and repositories, and t
 <p align="center">
   <strong>📅 <code>/calendar</code>: one server's month</strong><br />
   <img src="docs/assets/screenshots/report-calendar.png" width="720" alt="The cover of the calendar report: the server and the month, the verdict, five numbers — jobs, runs by result, the share that went well, Fulls, runs past 07:00 — what to look at first and what starts tonight" />
+</p>
+
+<p align="center">
+  <strong>💻 <code>/vms</code>: the VMs a server backs up, with an Excel beside it</strong><br />
+  <img src="docs/assets/screenshots/report-vms.png" width="720" alt="The cover of the VM report: the server, the verdict, five numbers — VMs, their size, the share with a point on time, the ones without a fresh point, the ones not on a schedule — what to look at first, and the VMs by vCenter and by repository" />
 </p>
 
 ## Requirements
