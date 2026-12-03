@@ -256,6 +256,13 @@ test('one machine kept on two servers that added its vCenter by name and by addr
   const one = machinesReportOf({ at: AT, servers: [server('veam01baas01', 'TTC_MGMT_MS_OLD', 'vc01alm01mgmt.alm01.mgmt.cloudttc.kz', 'vm-101'), server('srv-vbr-alm-dc', 'TTC_ALM_MGMT.DC', '10.20.0.3', 'vm-101')], scope: ['veam01baas01', 'srv-vbr-alm-dc'] });
   assert.deepEqual(one.twice, [{ vm: 'dc01alm01_prod', vcenter: 'vc01alm01mgmt.alm01.mgmt.cloudttc.kz / 10.20.0.3', jobs: ['veam01baas01: TTC_MGMT_MS_OLD', 'srv-vbr-alm-dc: TTC_ALM_MGMT.DC'], manual: false }]);
   assert.match(one.findings.map((finding) => finding.title).join(), /1 ВМ стоит в двух заданиях по расписанию/);
+  // Three failing jobs do not push it off the cover.
+  const crowded = [server('veam01baas01', 'TTC_MGMT_MS_OLD', 'vc01alm01mgmt.alm01.mgmt.cloudttc.kz', 'vm-101'), server('srv-vbr-alm-dc', 'TTC_ALM_MGMT.DC', '10.20.0.3', 'vm-101')];
+  for (const n of [1, 2, 3, 4]) crowded[0].jobs.push(backupJob(`f${n}`, `FAIL_${n}`, { includes: [include(`x${n}`)], tasks: [{ name: `x${n}`, result: 'failed', reason: 'boom' }] }));
+  const titles = machinesReportOf({ at: AT, servers: crowded, scope: ['veam01baas01', 'srv-vbr-alm-dc'] }).findings.map((finding) => finding.title);
+  assert.equal(titles.length, 5);
+  assert.match(titles[3], /в двух заданиях по расписанию/);
+  assert.match(titles[4], /^veam01baas01 · FAIL_4/);
   // A machine of the same name with another id on another vCenter is another machine.
   const two = machinesReportOf({ at: AT, servers: [server('veam01baas01', 'A', 'vc01', 'vm-101'), server('srv-vbr-alm-dc', 'B', '10.20.0.3', 'vm-555')], scope: ['veam01baas01', 'srv-vbr-alm-dc'] });
   assert.deepEqual(two.twice, []);
