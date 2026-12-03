@@ -147,9 +147,10 @@ export interface MachineRow {
  * - `deleted`: no job on any server has its name;
  * - `stale`: a job of that name writes a newer chain, and this one is left;
  * - `disabled`: its job is switched off;
+ * - `outside`: on no repository — a VeeamZIP, an exported backup, one imported from a folder;
  * - `removed`: a machine taken out of a live job, whose points are still in that job's chain.
  */
-export type ChainKind = 'deleted' | 'stale' | 'disabled' | 'removed';
+export type ChainKind = 'deleted' | 'stale' | 'disabled' | 'outside' | 'removed';
 
 export interface OldChain {
   kind: ChainKind;
@@ -370,7 +371,12 @@ interface View {
  * the same moment: an imported view of a chain has the same files, and so
  * the same points, as the chain its own server writes.
  */
-const classify = (reading: MachinesReading): { found: Array<{ kind: 'deleted' | 'stale' | 'disabled'; group: View[]; off?: MachinesJob }>; hidden: MachinesReport['hidden'] } => {
+/** The id Veeam gives a backup that is on no repository: a VeeamZIP, an export, an import from a folder. */
+const NO_REPOSITORY = /^0{8}-0{4}-0{4}-0{4}-0{12}$/;
+
+type Found = { kind: Exclude<ChainKind, 'removed'>; group: View[]; off?: MachinesJob };
+
+const classify = (reading: MachinesReading): { found: Found[]; hidden: MachinesReport['hidden'] } => {
   const views: View[] = reading.servers.flatMap((server) => {
     const repositories = new Map(server.repositories.map((repository) => [repository.id, repository]));
     const jobs = new Map(server.jobs.map((job) => [job.id, job]));
@@ -385,13 +391,15 @@ const classify = (reading: MachinesReading): { found: Array<{ kind: 'deleted' | 
   const groups = new Map<string, View[]>();
   for (const view of views) {
     const where = view.repository?.key ?? `${view.server.server}:${view.backup.repositoryId ?? ''}`;
-    const key = `${where}|${view.backup.name.toLowerCase()}|${view.newest ?? '-'}`;
+    // To the second: the server that writes a chain gives its points' times in milliseconds,
+    // a server that imported it the same times cut to whole seconds.
+    const key = `${where}|${view.backup.name.toLowerCase()}|${view.newest === undefined ? '-' : Math.floor(view.newest / 1000)}`;
     groups.set(key, [...(groups.get(key) ?? []), view]);
   }
   const enabledNames = new Set(reading.servers.flatMap((server) => server.jobs.filter((job) => !job.disabled).map((job) => job.name.toLowerCase())));
   const scoped = new Set(reading.scope);
 
-  const found: Array<{ kind: 'deleted' | 'stale' | 'disabled'; group: View[]; off?: MachinesJob }> = [];
+  const found: Found[] = [];
   let growing = 0;
   const carriedOn = new Set<string>();
   for (const group of groups.values()) {
@@ -414,7 +422,8 @@ const classify = (reading: MachinesReading): { found: Array<{ kind: 'deleted' | 
       growing += 1;
       continue;
     }
-    found.push({ kind: enabledNames.has(group[0].backup.name.toLowerCase()) ? 'stale' : 'deleted', group });
+    const outside = group.every((view) => !view.backup.repositoryId || NO_REPOSITORY.test(view.backup.repositoryId));
+    found.push({ kind: outside ? 'outside' : enabledNames.has(group[0].backup.name.toLowerCase()) ? 'stale' : 'deleted', group });
   }
   return { found, hidden: { growing, carriedOn: [...carriedOn].sort() } };
 };
@@ -437,7 +446,9 @@ export const chainsOf = (reading: MachinesReading): { chains: OldChain[]; hidden
     return {
       kind,
       name: group[0].backup.name,
-      repository: (group.find((view) => scoped.has(view.server.server))?.repository ?? group[0].repository)?.name ?? group[0].backup.repositoryId ?? '—',
+      repository:
+        (group.find((view) => scoped.has(view.server.server))?.repository ?? group.find((view) => view.repository)?.repository)?.name ??
+        (kind === 'outside' ? 'вне репозитория' : 'репозиторий не найден'),
       servers: [...new Set(group.map((view) => view.server.server))],
       machines: new Set(richest.map((point) => point.name.toLowerCase())).size,
       points: richest.length,
@@ -464,7 +475,7 @@ export const chainsOf = (reading: MachinesReading): { chains: OldChain[]; hidden
     }
   }
 
-  const ORDER: Record<ChainKind, number> = { deleted: 0, stale: 1, disabled: 2, removed: 3 };
+  const ORDER: Record<ChainKind, number> = { deleted: 0, stale: 1, disabled: 2, outside: 3, removed: 4 };
   // The biggest first, then the longest left; an empty record, which holds nothing, last.
   chains.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || (b.size ?? 0) - (a.size ?? 0) || (a.last ?? Infinity) - (b.last ?? Infinity) || a.name.localeCompare(b.name));
   return { chains, hidden };
