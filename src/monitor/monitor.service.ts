@@ -14,12 +14,11 @@ import { sendRepositoryAlarms, spokenFor } from './repository-alarms';
 import { JobAlerts } from './job-alerts';
 import { ServerSending } from './server-sending';
 import { ServerWatch } from './server-watch';
-import { Monitor, MonitorHealth, Selection, ServerReading, ServerStatus } from './monitor';
+import { Monitor, MonitorHealth, Selection, ServerStatus } from './monitor';
 import { ServerEstate, ServerEstates, workingOn } from '../estate/server-estates';
 import { RepositoryReports } from '../estate/repository-reports';
 import { ConfigBackup, configBackupOf, CONFIG_BACKUP_RUNS, explained, unexplained } from '../estate/config-backup';
 import { sendConfigBackupAlarm } from './config-backup-alarm';
-import { LastSessions } from '../estate/last-sessions';
 
 const HOUR = 3_600_000;
 
@@ -33,12 +32,6 @@ const DIGEST = 'digest';
  */
 const CONFIG_BACKUP_EVERY = 30 * 60_000;
 
-/**
- * How often each server's newest sessions are read for /api/metrics: often
- * enough that a running job's progress moves on a chart, one page a read.
- */
-const SESSIONS_EVERY = 2 * 60_000;
-
 export type { MonitorHealth } from './monitor';
 
 /** What the monitor keeps about one server from one pass to the next. */
@@ -50,20 +43,12 @@ interface Watch {
   server: ServerWatch;
   lastCheckAt: string | null;
   jobs?: ServerStatus['jobs'];
-  /** What its latest pass read, for /api/metrics: see `ServerReading`. */
-  read: Pick<ServerReading, 'checkedAt' | 'jobs' | 'repositories'>;
   /** What the bot says about this server's jobs. */
   alerts: JobAlerts;
   /** When its configuration backup was last asked about, epoch ms. */
   configBackupAskedAt?: number;
   /** Its configuration backup as last read; absent until read, or while the reading cannot be trusted. */
   configBackup?: ConfigBackup;
-  /** Each job's newest sessions, for /api/metrics; read only while it is on. */
-  sessions: LastSessions;
-  /** When they were last asked for, epoch ms. */
-  sessionsAskedAt?: number;
-  /** The read under way, so two never overlap. */
-  sessionsReading?: Promise<void>;
 }
 
 /** What one server's pass found, for the live slots when it is the one shown. */
@@ -91,8 +76,6 @@ type Pass = Omit<LiveCycle, 'health' | 'server'>;
 export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MonitorService.name);
   private readonly config: AppConfig['telegram'];
-  /** Whether /api/metrics is on, and so whether each job's sessions are read for it. */
-  private readonly charted: boolean;
   private readonly watches: Watch[];
   private timer?: NodeJS.Timeout;
   private running = false;
@@ -118,7 +101,6 @@ export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
     private readonly now: () => number = () => Date.now(),
   ) {
     this.config = config.getOrThrow<AppConfig['telegram']>('telegram');
-    this.charted = Boolean(config.getOrThrow<string>('metricsToken'));
     // Whether what is said names its server, and keeps its cooldowns apart:
     // only when there are several.
     const several = estates.all.length > 1;
@@ -137,8 +119,6 @@ export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
           authCooldownMs: this.config.authAlertCooldownMs,
         }),
         lastCheckAt: null,
-        read: {},
-        sessions: new LastSessions(estate.reader, this.config.timezone, estate.name),
         alerts: new JobAlerts(
           estate,
           store.jobMemoryOf(estate.key),
@@ -192,21 +172,6 @@ export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
         jobs: watch.jobs,
         configBackup: watch.configBackup,
         lastError: error,
-      };
-    });
-  }
-
-  readings(): ServerReading[] {
-    return this.watches.map((watch) => {
-      const { reachable, authenticated } = watch.server.health;
-      return {
-        key: watch.estate.key,
-        name: watch.estate.name,
-        reachable,
-        authenticated,
-        configBackup: watch.configBackup,
-        ...watch.read,
-        ...(watch.sessionsAskedAt !== undefined ? { sessions: watch.sessions.jobs } : {}),
       };
     });
   }
@@ -327,13 +292,6 @@ export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
       }
     }
     watch.lastCheckAt = new Date(this.now()).toISOString();
-    // Replaced whole, what was not read included: see `ServerReading`.
-    watch.read = {
-      checkedAt: this.now(),
-      ...(jobs ? { jobs } : {}),
-      ...(repositories ? { repositories } : {}),
-    };
-    if (authenticated && this.charted) this.readSessions(watch);
     return { jobs, working, repositories, authenticated, evidence };
   }
 
@@ -403,33 +361,6 @@ export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
       );
       throw error;
     }
-  }
-
-  /**
-   * Reads each job's newest sessions for /api/metrics, beside the pass and
-   * never in its way: the first read after a start reaches back a month and
-   * can take a minute on a busy server, and no alert of the pass waits for it.
-   * Every two minutes, and the machines of the sessions still to be read a
-   * batch a pass. What goes wrong is logged and tried again; it is said
-   * nowhere else, since nothing but a chart reads it.
-   */
-  private readSessions(watch: Watch): void {
-    if (watch.sessionsReading) return;
-    const due = watch.sessionsAskedAt === undefined || this.now() - watch.sessionsAskedAt >= SESSIONS_EVERY;
-    if (!due && !watch.sessions.pending) return;
-    watch.sessionsReading = (async () => {
-      try {
-        if (due) {
-          watch.sessionsAskedAt = this.now();
-          await watch.sessions.refresh(this.now());
-        }
-        await watch.sessions.readDetails();
-      } catch (error) {
-        this.logger.warn(`Sessions for /api/metrics not read on ${watch.estate.name}: ${(error as Error).message}`);
-      } finally {
-        watch.sessionsReading = undefined;
-      }
-    })();
   }
 
   /** Whether this server's configuration backup is to be read this pass: when it is checked at all, half-hourly. */
