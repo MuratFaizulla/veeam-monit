@@ -5,7 +5,7 @@ import { isIP } from 'net';
 import { AppConfig } from '../config/configuration';
 import { escapeHtml } from '../telegram/format';
 import { VeeamApiError } from '../veeam/api.error';
-import { VeeamEstateReader } from '../veeam/estate-reader.service';
+import { MachineResult, VeeamEstateReader } from '../veeam/estate-reader.service';
 import { VeeamJob, VeeamSession } from '../veeam/types';
 import { Answer } from './answer';
 import { retentionFrom } from './evidence';
@@ -14,6 +14,7 @@ import { machinesReportPage } from './machines-report-page';
 import { bytesOf, MachinesBackup, MachinesJob, MachinesReading, machinesReportOf, MachinesServer, oldChainViews } from './machines-report';
 import { machinesWorkbook } from './machines-workbook';
 import { retentionWords } from './point-facts';
+import { runsOf, retryWindowOf, Run } from './runs';
 import { printedAnswer, STATUS_ICON } from './report-envelope';
 import { ReportPrinter } from './report-printer';
 import { folderKeyOf } from './repository-capacity';
@@ -22,6 +23,9 @@ import { ServerEstate, ServerEstates } from './server-estates';
 import { settled, valueOf } from './settled';
 
 const DAY = 86_400_000;
+/** One session of a job's run. */
+type Attempt = { id: string; startedAt: string; endedAt: string; result: string };
+
 /** How far back a job's newest run is looked for: a monthly job's too. */
 const RUNS_DAYS = 40;
 /** A run due less than this ago may still be going: its points are not owed yet. */
@@ -85,12 +89,12 @@ export const readMachinesServer = async (
       : [],
   );
 
-  // Each job's newest finished run.
-  const newest = new Map<string, VeeamSession & { id: string; creationTime: string }>();
+  // Each job's finished sessions, as attempts of its runs.
+  const finished = new Map<string, Attempt[]>();
   for (const session of valueOf(sessions) ?? []) {
     if (!session.id || !session.jobId || !session.creationTime || !session.endTime || !/Job$/.test(session.sessionType ?? '')) continue;
-    const known = newest.get(session.jobId);
-    if (!known || Date.parse(session.creationTime) > Date.parse(known.creationTime)) newest.set(session.jobId, session as VeeamSession & { id: string; creationTime: string });
+    const attempt = { id: session.id, startedAt: session.creationTime, endedAt: session.endTime, result: (session.result?.result ?? '').toLowerCase() };
+    finished.set(session.jobId, [...(finished.get(session.jobId) ?? []), attempt]);
   }
 
   const configured = new Map((valueOf(configurations) ?? []).filter((job) => job.id).map((job) => [job.id as string, job]));
@@ -106,18 +110,34 @@ export const readMachinesServer = async (
     if (read.some((one) => one.status === 'rejected')) failed.push(`настройки ${read.filter((one) => one.status === 'rejected').length} заданий не прочитаны`);
   }
 
+  // Each job's newest run: its session and Veeam's retries of it. A retry takes on only the
+  // machines that failed, so the run starts when its first session did, and a machine stands
+  // by the last session of the run that took it on.
+  const runs = new Map<string, Run<Attempt>>();
+  for (const [jobId, attempts] of finished) {
+    const newestFirst = [...attempts].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+    const [run] = runsOf(newestFirst, retryWindowOf(configured.get(jobId)?.schedule));
+    if (run) runs.set(jobId, run);
+  }
   const tasks =
     depth === 'machines'
       ? await settled(
-          jobs.filter((job) => !isDisabled(job) && newest.has(job.id)),
-          async (job) => [job.id, await reader.machineResults(newest.get(job.id)!.id)] as const,
+          jobs.filter((job) => !isDisabled(job) && runs.has(job.id)),
+          async (job) => {
+            const machines = new Map<string, MachineResult>();
+            for (const attempt of [...runs.get(job.id)!.attempts].reverse()) {
+              for (const result of await reader.machineResults(attempt.id)) machines.set(result.name.toLowerCase(), result);
+            }
+            return [job.id, [...machines.values()]] as const;
+          },
         )
       : [];
   const tasksOf = new Map(tasks.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : [])));
 
   reading.jobs = jobs.map((state): MachinesJob => {
     const config = configured.get(state.id);
-    const run = newest.get(state.id);
+    const run = runs.get(state.id);
+    const first = run?.attempts[run.attempts.length - 1];
     const timetable = timetableOf(config?.schedule);
     const retention = retentionFrom(config?.storage);
     const due = depth === 'machines' && timetable && !['manual', 'after', 'continuous'].includes(timetable.kind)
@@ -137,8 +157,8 @@ export const readMachinesServer = async (
       includes: (config?.virtualMachines?.includes ?? []).flatMap((include) =>
         include.name ? [{ name: include.name, host: include.hostName ?? '', type: include.type ?? '', ...(bytesOf(include.size) !== undefined ? { size: bytesOf(include.size) } : {}) }] : [],
       ),
-      ...(run
-        ? { lastRun: { at: Date.parse(run.creationTime), result: (run.result?.result ?? '').toLowerCase() } }
+      ...(run && first
+        ? { lastRun: { at: Date.parse(first.startedAt), result: run.result } }
         : // Older than the sessions read: the job's own state still says when it last ran.
           state.lastRun && !Number.isNaN(Date.parse(state.lastRun))
           ? { lastRun: { at: Date.parse(state.lastRun), result: state.result === 'none' ? '' : state.result } }

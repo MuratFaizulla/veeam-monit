@@ -236,6 +236,12 @@ export const bytesOf = (text: string | undefined): number | undefined => {
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/** How old a point is: hours under two days, days after. */
+export const ageWords = (ms: number): string => {
+  const hours = Math.max(0, Math.floor(ms / HOUR));
+  return hours < 48 ? `${hours} ч` : `${Math.floor(hours / 24)} дн.`;
+};
+
 /* ------------------------------------------------------------------ *
  * The machines
  * ------------------------------------------------------------------ */
@@ -294,6 +300,7 @@ const machinesOf = (job: MachinesJob, points: Map<string, { count: number; newes
 
 /** One machine's row: its points, and how it stands. */
 const rowOf = (
+  at: number,
   server: MachinesServer,
   job: MachinesJob,
   machine: { name: string; via?: string; host: string; size?: number },
@@ -329,9 +336,16 @@ const rowOf = (
     return state('crit', 'нет точки', task ? 'запуск прошёл, а точки нет' : job.lastRun ? 'в последнем запуске её не было: добавлена позже или не найдена' : undefined);
   }
   if (task?.result === 'warning') return state('warn', 'предупреждение', reason);
-  const due = Math.max(job.lastRun?.at ?? 0, job.dueSince ?? 0);
+  // Owed by the schedule's newest start that is half a day old; by the job's newest run only
+  // for a job with no start of its own, run after another. Not by the newest session: a retry
+  // takes on only the machines that failed, and the ones saved before it are not late.
+  const due = job.dueSince ?? job.lastRun?.at;
   if (due && points.newest < due - SLACK) {
-    return state('warn', 'точка старая', job.lastRun && job.lastRun.at >= (job.dueSince ?? 0) ? 'в последнем запуске точки не получила' : 'запуск по расписанию не состоялся');
+    return state(
+      'warn',
+      `точка старая · ${ageWords(at - points.newest)}`,
+      job.dueSince === undefined || (job.lastRun && job.lastRun.at >= job.dueSince - SLACK) ? 'запуск задания её не взял' : 'запуск по расписанию не состоялся',
+    );
   }
   return state('ok', 'свежая');
 };
@@ -480,7 +494,7 @@ export const machinesReportOf = (reading: MachinesReading): MachinesReport => {
       if (!machines.length) continue;
       jobs += 1;
       const repository = (job.repositoryId && repositories.get(job.repositoryId)) || '—';
-      for (const machine of machines) rows.push(rowOf(server, job, machine, byJob.get(job.id)?.get(machine.name.toLowerCase()), repository));
+      for (const machine of machines) rows.push(rowOf(reading.at, server, job, machine, byJob.get(job.id)?.get(machine.name.toLowerCase()), repository));
     }
   }
   rows.sort(
@@ -577,7 +591,8 @@ const findingsOf = (report: MachinesReport): MachinesFinding[] => {
       const why = (failed[0] ?? none[0]).reason;
       found.push({ status: 'crit', title: `${prefix(first)}${first.job}: ${what}`, text: `${names(failed.length ? failed : none)}.${why ? ` ${why}` : ''}${first.lastRun ? '' : ' Запусков задания за 40 дней не видно.'}` });
     } else {
-      found.push({ status: 'warn', title: `${prefix(first)}${first.job}: ${n} ВМ — ${late[0].stateText}`, text: `${names(late)}.${late[0].reason ? ` ${late[0].reason}` : ''}` });
+      const what = late.every((row) => row.stateText.startsWith('точка старая')) ? 'точка старая' : late[0].stateText;
+      found.push({ status: 'warn', title: `${prefix(first)}${first.job}: ${n} ВМ — ${what}`, text: `${names(late)}.${late[0].reason ? ` ${late[0].reason}` : ''}` });
     }
   }
   if (report.twice.length) {
