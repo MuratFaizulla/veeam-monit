@@ -315,14 +315,15 @@ export class TelegramCommandsService implements Answers {
   private async whispered(query: TelegramCallbackQuery, message: TelegramMessage, reply: Reply, at: number): Promise<boolean> {
     if (!this.config.ephemeralAnswers || reply.document || reply.later || isMenu(reply.markup)) return false;
     if (Date.now() - at > EPHEMERAL_WINDOW_MS) return false;
-    const sent = await this.transport.ask('sendMessage', {
-      chat_id: String(message.chat.id),
-      text: truncate(reply.lines.join('\n')),
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-      reply_markup: reply.markup,
-      ephemeral_message_parameters: { callback_query_id: query.id },
-    });
+    const sent = await this.transport.sendNow(
+      {
+        chat_id: String(message.chat.id),
+        reply_markup: reply.markup,
+        ephemeral_message_parameters: { callback_query_id: query.id },
+      },
+      truncate(reply.lines.join('\n')),
+      reply.rich,
+    );
     if (sent.outcome === 'done') return true;
     this.logger.debug(`An answer for one was said to everybody: ${sent.error.message}`);
     return false;
@@ -876,6 +877,12 @@ export class TelegramCommandsService implements Answers {
    * is not an address.
    */
   private offered(answer: Answer, tail: ButtonRow, asked?: Asked): Reply {
+    const reply = this.offeredText(answer, tail, asked);
+    // A rich form of what is said goes with it, but never with a file's caption or a report said to be coming.
+    return answer.rich !== undefined && !reply.document && !reply.later ? { ...reply, rich: answer.rich } : reply;
+  }
+
+  private offeredText(answer: Answer, tail: ButtonRow, asked?: Asked): Reply {
     const lines = [answer.text];
     const points = answer.about === 'points';
     // An answer about one job offers it again — its points' file too: ask

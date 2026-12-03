@@ -148,6 +148,12 @@ export interface NotificationEvent {
   /** Free-form trailing block, HTML-escaped. */
   body?: string;
   /**
+   * What `body` says, as a rich message's HTML (Bot API 10.1). Where it is
+   * set, the event goes as a rich message — its fields a table, this under
+   * them — and `body` stays for where Telegram takes none.
+   */
+  richBody?: string;
+  /**
    * Identity of the condition being reported. Two events with the same key
    * inside `cooldownMs` produce one message, which is what keeps a permanently
    * broken Veeam login from posting every monitor tick.

@@ -921,3 +921,17 @@ test('a report whose Button Telegram would not disable is made all the same', as
   // Nothing was disabled, so nothing is given back.
   assert.equal(w.api.of('editMessageReplyMarkup').length, 1);
 });
+
+test('the summary pressed for one is a rich message only its presser sees', async () => {
+  const { encode } = require('../dist/updates/keyboard');
+  const w = world({ TELEGRAM_RICH_MESSAGES: 'true' });
+  // The idle answers have no rich form: one is given here.
+  w.commands['estate'].summary = async () => ({ text: 'сводка', rich: '<h3>сводка</h3>' });
+
+  await pressed(w, encode({ kind: 'summary' }));
+
+  const [rich] = w.api.of('sendRichMessage');
+  assert.deepEqual(rich.rich_message, { html: '<h3>сводка</h3>', skip_entity_detection: true });
+  assert.deepEqual(rich.ephemeral_message_parameters, { callback_query_id: 'cb-commands' });
+  assert.equal(w.api.sent().length, 0);
+});

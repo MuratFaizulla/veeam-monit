@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppConfig } from '../config/configuration';
 import { EventCooldowns } from './cooldowns';
-import { renderEvent } from './format';
+import { renderEvent, renderRichEvent } from './format';
 import { TelegramRoutingService } from './routing.service';
 import { TelegramStateStore } from './state.store';
 import { outcomeOf, TelegramTransportService } from './transport.service';
@@ -128,6 +128,7 @@ export class TelegramService {
     if (!this.transport.enabled) return report('transport-disabled');
 
     const text = renderEvent(event);
+    const rich = renderRichEvent(event);
     const chats = this.store
       .chats()
       .filter(([id]) => !decision.chatId || decision.chatId === id);
@@ -140,7 +141,7 @@ export class TelegramService {
         // Sends to the resolved topic, and retries once in General if the topic
         // turned out to be gone — somebody deleting a topic in the group must
         // not silently stop the alerts that were routed to it.
-        const posted = await this.topics.send(chat, decision.topic, text);
+        const posted = await this.topics.send(chat, decision.topic, text, 0, rich);
         // An event that landed in General is General's, and /clear takes it
         // back with the rest; one in its topic is the record and stays.
         if (posted.threadId === undefined) this.store.answerLog.remember(id, posted.messageId);

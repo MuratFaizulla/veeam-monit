@@ -87,6 +87,12 @@ A VM stands by its own result in the job's newest run, then by its newest point:
 
 While a report triggered by a button is made — «📄 Отчёт PDF» under a job card, «🗂 Точки» and «🔄 Обновить» under a job's points — that button is disabled and says «⏳ Готовлю…» (preparing), so a second press cannot ask for it again; it comes back once the file is sent, or once making it failed. A restart in between leaves it disabled: «🔄 Обновить» on the card, or `/job`, gives a fresh one.
 
+## The summary as a rich message
+
+`/digest`, «📊 Сводка» and the daily summary are sent as a rich message (Bot API 10.1): a heading, the figures in a table, and the jobs that are not well in a second table, each with the day it last ran. The jobs Veeam has no next run for are in a block folded under «Следующего запуска нет — N» (no next run), opened with a tap. When every job is fine, a line says so. At most 200 jobs are listed, and the rest are counted.
+
+Where Telegram refuses a rich message — a Bot API server older than 10.1 — the summary is sent as plain text, as before; the log says why. `TELEGRAM_RICH_MESSAGES=false` always sends the plain one. Alerts and the live topics stay plain text.
+
 ## Answers for one
 
 A button pressed in General is answered so that only whoever pressed it sees the answer: a job's card, the summary, the status, «⏳ Уже запрошено» (already asked). The rest of the group sees nothing, and `/clear` has nothing to remove. Telegram shows such a message to that person alone and may drop it after a while, or when the app restarts; pressing the button again brings it back.

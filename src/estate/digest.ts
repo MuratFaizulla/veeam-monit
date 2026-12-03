@@ -1,6 +1,7 @@
 import { NotificationEvent } from '../telegram/types';
 import { Job } from '../veeam/estate';
 import { Clock, dateOf } from '../telegram/time';
+import { escapeHtml } from '../telegram/format';
 import { isDisabled, isRunningNow, WorkingJobs } from './job-state';
 
 /**
@@ -198,7 +199,43 @@ export const digestEvent = (summary: DigestSummary, clock?: Clock): Notification
     ],
   ],
   body: bodyOf(summary, clock),
+  richBody: richBodyOf(summary, clock),
 });
+
+/**
+ * Rows a rich summary lists before it counts the rest: a rich message holds
+ * 500 blocks, a table's rows among them, and nobody reads past this many.
+ */
+const RICH_ROWS = 200;
+
+/**
+ * The jobs that are not well, as the rich summary shows them: a table of
+ * job and last run, the ones with a next run first; the ones with none in a
+ * block that is folded, since they are not going to mend themselves tonight
+ * and are mostly old news. Said in a line when every job is fine.
+ */
+const richBodyOf = (summary: DigestSummary, clock?: Clock): string => {
+  const rowOf = (job: FailingJob): string => {
+    const at = job.lastRun ? Date.parse(job.lastRun) : NaN;
+    const when = !clock ? '' : Number.isNaN(at) ? 'не запускалось' : dateOf(at, clock);
+    return `<tr><td>${job.result === 'failed' ? '🔴' : '🟡'} ${escapeHtml(job.name)}</td><td align="right">${when}</td></tr>`;
+  };
+  const tableOf = (jobs: FailingJob[]): string => {
+    const shown = jobs.slice(0, RICH_ROWS);
+    const head = clock ? '<tr><th>Задание</th><th>Последний запуск</th></tr>' : '';
+    const rest = jobs.length - shown.length;
+    return `<table striped compact>${head}${shown.map(rowOf).join('')}</table>${rest > 0 ? `\n<p>…и ещё ${rest}</p>` : ''}`;
+  };
+  const planned = summary.failing.filter((job) => job.planned);
+  const unplanned = summary.failing.filter((job) => !job.planned);
+  if (!planned.length && !unplanned.length) return '<p>🟢 Все задания в порядке.</p>';
+  return [
+    ...(planned.length ? ['<h4>Не в порядке</h4>', tableOf(planned)] : []),
+    ...(unplanned.length
+      ? [`<details><summary>${UNPLANNED.replace(/:$/, '')} — ${unplanned.length}</summary>${tableOf(unplanned)}</details>`]
+      : []),
+  ].join('\n');
+};
 
 /**
  * Whether the daily summary is due in this hour.
