@@ -23,8 +23,8 @@ import type { CommandName } from './commands';
  */
 const KEYS = {
   servers: { label: '🖥 Серверы', does: 'выбрать сервер, который показывают живые темы' },
-  // Asks which repository first: the whole report is thirty pages.
-  repos: { label: '📄 Отчёт', does: 'PDF по репозиториям: все или один на выбор' },
+  // Asks which report first: the VMs a server backs up, or the repositories.
+  repos: { label: '📄 Отчёт', does: 'ВМ под бэкапом по серверам (PDF и Excel) или репозитории (PDF)' },
   digest: { label: '📊 Сводка', does: 'задания выбранного сервера и какие из них не в порядке' },
   // Asks which server first: a calendar is one server's month.
   calendar: { label: '📅 Календарь', does: 'PDF: задания сервера за месяц — календарь, ночь по часам, vCenter и прокси' },
@@ -52,12 +52,22 @@ const ROWS: readonly (readonly MenuCommand[])[] = [
 /** The name of a command a key of the main menu stands for. */
 export type MenuCommand = keyof typeof KEYS;
 
-/** Back from the server menu, the report menu, the job menu and the points menu. */
+/** Back from the server menu, the report menus, the job menu and the points menu. */
 const HOME = '⬅️ На главную';
 /** Marks the Selected server in the server menu. */
 const SELECTED = '✅ ';
 /** The report menu's key for the whole report. */
 export const EVERY_REPOSITORY = '📚 Все репозитории';
+/** The keys of the menu that asks which report: the VMs under backup, or the repositories. */
+export const REPORT_MACHINES = '💻 ВМ под бэкапом';
+export const REPORT_REPOSITORIES = '🗃 Репозитории';
+/**
+ * Begins the key of one server in the VM menu, and tells it from the server
+ * menu's and the calendar menu's key of the same server.
+ */
+export const MACHINES = '💻 ';
+/** The VM menu's key for every server in one file. */
+export const EVERY_SERVER = '💻 Все серверы';
 /**
  * Begins the key of one repository. It is what tells the key from anything
  * else said in the chat, so a repository is known by it without a list to
@@ -163,6 +173,28 @@ export const reportMenu = (repositories: Array<{ short: string; site: string }>)
   };
 };
 
+/** Which report: the VMs under backup or the repositories, and the way back. Always selective. */
+export const reportKindsMenu = (): TelegramReplyKeyboard => ({
+  keyboard: keys([[REPORT_MACHINES], [REPORT_REPOSITORIES], [HOME]]),
+  is_persistent: true,
+  resize_keyboard: true,
+  input_field_placeholder: 'Какой отчёт',
+  selective: true,
+});
+
+/** The VM menu: a key per server, two to a row, the Selected one first, every server at once, and the way back. Always selective. */
+export const machinesMenu = (servers: Array<{ name: string; selected: boolean }>): TelegramReplyKeyboard => ({
+  keyboard: keys([
+    ...pairs([...servers].sort((a, b) => Number(b.selected) - Number(a.selected)).map(({ name }) => `${MACHINES}${name}`)),
+    [EVERY_SERVER],
+    [HOME],
+  ]),
+  is_persistent: true,
+  resize_keyboard: true,
+  input_field_placeholder: 'Выберите сервер — придут PDF и Excel',
+  selective: true,
+});
+
 /** The calendar menu: a key per server, two to a row, the Selected one first, and the way back. Always selective. */
 export const calendarMenu = (servers: Array<{ name: string; selected: boolean }>): TelegramReplyKeyboard => ({
   keyboard: keys([
@@ -223,6 +255,10 @@ export type Pressed =
   | { kind: 'calendar'; name: string }
   /** A key of the report menu: one repository, or `''` for every one. */
   | { kind: 'repository'; name: string }
+  /** A key of the menu that asks which report. */
+  | { kind: 'report'; which: 'machines' | 'repositories' }
+  /** A key of the VM menu: one server's machines, by its name, or `''` for every server. */
+  | { kind: 'machines'; name: string }
   /** A key of the job menu: one job, by its name. */
   | { kind: 'job'; name: string }
   /** A page of the job menu. */
@@ -245,6 +281,13 @@ export const menuPressed = (text: string, servers: Array<{ name: string }>): Pre
   if (said.startsWith(CALENDAR)) {
     const name = said.slice(CALENDAR.length).trim();
     if (servers.some((server) => server.name === name)) return { kind: 'calendar', name };
+  }
+  if (said === REPORT_MACHINES) return { kind: 'report', which: 'machines' };
+  if (said === REPORT_REPOSITORIES) return { kind: 'report', which: 'repositories' };
+  if (said === EVERY_SERVER) return { kind: 'machines', name: '' };
+  if (said.startsWith(MACHINES)) {
+    const name = said.slice(MACHINES.length).trim();
+    if (servers.some((server) => server.name === name)) return { kind: 'machines', name };
   }
   if (said === EVERY_REPOSITORY) return { kind: 'repository', name: '' };
   if (said.startsWith(REPOSITORY) && said.length > REPOSITORY.length) {

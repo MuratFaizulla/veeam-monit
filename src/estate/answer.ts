@@ -18,6 +18,11 @@ export interface Answer {
   /** A file the answer is, with `text` as its caption: a report's PDF. */
   document?: AnswerDocument;
   /**
+   * Files sent right after `document`, each under a caption of its own, as
+   * HTML: the same report as an Excel to filter.
+   */
+  also?: Array<AnswerDocument & { caption: string }>;
+  /**
    * The Answer this one says is coming: a report, read and printed once this
    * one is said. What a report says meanwhile, and how long it takes, is the
    * report's own.

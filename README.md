@@ -60,8 +60,9 @@ Veeam can already email a report per job session, and its console shows every se
 - 🛡 **Protection is judged by restore points, per machine**, against each job's own rhythm and its Full schedule, not by a bare "Success".
 - 🗄 **Veeam's own configuration backup**, what a lost backup server is rebuilt from: a warning when it failed, went out of date or is not made at all.
 - ⚡ **What held a run back.** A job's card shows the bottleneck Veeam reported (Source, Proxy, Network, Target), the transport mode of every disk (NBD, HotAdd…), the proxies and the repository gateway used, and the machines that took longest.
+- 💻 **The VMs under backup, a server or all of them**: a PDF and an Excel of every VM, its job, its newest restore point and how its last run went; the VMs two jobs keep; and the old chains on the disk nothing adds to any more, with where in Veeam to delete each kind.
 - 📄 **Four PDF reports, asked for in the chat**: a job's last 30 days, with a verdict, every run, its machines and what to do, then every session as Veeam prints it; a job's restore points, five weeks a machine to a row, with missed Fulls, the chains and what they take up on disk; every repository of every server, with backups no job owns, how many jobs write at once hour by hour, and where a new job fits; and one server's month as a calendar, every night as it went or is planned, every job by the day and by the hour, and what runs past the window.
-- ⌨️ **Commands and a menu** under the input field: digest, a job's card, the reports, a server's calendar.
+- ⌨️ **Commands and a menu** under the input field: digest, a job's card, the reports, a server's calendar, its VMs.
 - 🖥 **Several Veeam servers in one bot**. A server outside the domain can sign in with an account of its own.
 - 🔒 **Safe by default**: pinned Veeam certificates, a read-only account, an unprivileged container, and a bot that answers only its own groups.
 
@@ -72,7 +73,7 @@ flowchart LR
     V["Veeam Backup & Replication<br/>REST API :9419"] -- "HTTPS, read only<br/>every minute" --> B["Veeam Telegram Monitor<br/>one Docker container"]
     B -- "alerts" --> A["🚨 Alerts · 🟢 Recovered"]
     B -- "edited in place" --> L["Live topics<br/>🩺 ▶️ 📅 📈 💾 🛡"]
-    G["General<br/>menu and commands"] -- "/job · /points · /repos · /calendar · /digest" --> B
+    G["General<br/>menu and commands"] -- "/job · /points · /repos · /calendar · /vms · /digest" --> B
     B -- "PDF reports" --> G
 ```
 
@@ -180,6 +181,7 @@ Rather not build? Every release is published as an image, `ghcr.io/muratfaizulla
 | `/points <name>` | One job's restore points as a PDF: 🛡's verdict, five weeks a machine to a row, errors, what to do, chains and sizes |
 | `/repos [name]` | Every repository of every server as a PDF, or one: free space, backups no job owns, load hour by hour, what to do and where a new job fits |
 | `/calendar [server]` | One server's month of jobs as a PDF: every night as it went or is planned, every job by the day and by the hour, what runs past 07:00, the machines by vCenter and the proxies. Without a name, the selected server |
+| `/vms [server\|все]` | The VMs a server backs up as a PDF and an Excel: each VM's job, newest point and last result, the VMs two jobs keep, the jobs switched off, and the old chains on the disk with where to delete them. `все` puts every server in one file |
 | `/check` | Poll Veeam now |
 | `/topics` | The forum topics the bot knows |
 | `/clear` | Empty General of the last two days, then put the menu back |
@@ -191,7 +193,7 @@ A name can be typed in part and in any case: `/job kingston db` finds `OPS_Veeam
 
 - Requirements, first run, running on a server: [docs/getting-started.md](docs/getting-started.md)
 - Every setting and its default: [docs/configuration.md](docs/configuration.md)
-- Commands and the menu: [docs/commands.md](docs/commands.md)
+- Commands, the menu and the reports: [docs/commands.md](docs/commands.md)
 - Topics, Veeam's retries and live messages: [docs/telegram.md](docs/telegram.md)
 - HTTP API and Swagger: [docs/http-api.md](docs/http-api.md)
 - How the code is organised, CI and releases: [docs/architecture.md](docs/architecture.md)

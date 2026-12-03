@@ -68,6 +68,11 @@ export class TelegramGeneral {
       // Every answer, the ones carrying the menu too: /clear ends by putting
       // the menu back, so taking an old one away no longer takes the keyboard.
       this.store.answerLog.remember(destination.chatId, messageId, destination.threadId);
+      // The same report in another form, right under it: an Excel beside a PDF.
+      for (const { document, caption } of reply.also ?? []) {
+        const also = await this.transport.sendDocument(destination, document, truncate(caption, CAPTION_LENGTH));
+        this.store.answerLog.remember(destination.chatId, also, destination.threadId);
+      }
       // The newest menu for everybody is the one kept under the input field.
       if (isMenu(reply.markup) && !isSelective(reply.markup) && this.store.isConfigured(destination.chatId)) {
         this.store.rememberMenu(destination.chatId, MENU_SIGNATURE, messageId);

@@ -479,7 +479,7 @@ test('while the report is read the bot answers everything else, and the PDF come
   assert.equal(w.api.of('sendDocument').length, 1);
 });
 
-test('the 📄 key offers every repository by site, and a repository\'s key sends that one', async () => {
+test('the 📄 key asks which report, then offers every repository by site, and a repository\'s key sends that one', async () => {
   const w = reposWorld({ REPORT_SITES: 'Main,Branch=BR*' }, {
     '/api/v1/backupInfrastructure/repositories/states': { data: [
       repository('r1', 'NAS01_BKP01', '\\\\192.0.2.10\\NAS01_BKP01'),
@@ -487,13 +487,20 @@ test('the 📄 key offers every repository by site, and a repository\'s key send
     ] },
   });
 
-  // Before the first cycle there is nothing to list but the whole report.
+  // Which report first: the VMs under backup, or the repositories.
   await keyed(w, '📄 Отчёт');
+  const kinds = w.api.sent().at(-1);
+  assert.match(kinds.text, /^📄 <b>Какой отчёт\?<\/b>/);
+  assert.deepEqual(labels(kinds.reply_markup), [['💻 ВМ под бэкапом'], ['🗃 Репозитории'], ['⬅️ На главную']]);
+  assert.equal(kinds.reply_markup.selective, true);
+
+  // Before the first cycle there is nothing to list but the whole report.
+  await keyed(w, '🗃 Репозитории');
   assert.match(w.api.sent().at(-1).text, /Список репозиториев появится после первой проверки/);
 
   await w.monitor.check();
   w.api.reset();
-  const pressed = await keyed(w, '📄 Отчёт');
+  const pressed = await keyed(w, '🗃 Репозитории');
   const menu = w.api.sent().at(-1);
   assert.equal(menu.text, [
     '📄 <b>Отчёт по репозиториям</b>',

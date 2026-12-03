@@ -24,6 +24,12 @@ import {
   calendarMenu,
   CALENDAR,
   serverMenu,
+  reportKindsMenu,
+  machinesMenu,
+  MACHINES,
+  EVERY_SERVER,
+  REPORT_MACHINES,
+  REPORT_REPOSITORIES,
 } from './menu';
 import { serverIcon } from '../live/format';
 import { TelegramStateStore } from '../telegram/state.store';
@@ -189,12 +195,14 @@ export class TelegramCommandsService implements Answers {
     if (key.kind === 'server') return this.selected(key.name);
     if (key.kind === 'repository') return this.repositories({ ...asked, argument: key.name });
     if (key.kind === 'calendar') return this.calendar({ ...asked, argument: key.name }, true);
+    if (key.kind === 'report') return key.which === 'machines' ? this.machinesChoices() : this.reportChoices();
+    if (key.kind === 'machines') return this.machines({ ...asked, argument: key.name || 'все' }, true);
     if (key.kind === 'job') return this.job(key.name);
     if (key.kind === 'jobs') return this.jobChoices(key.page);
     if (key.kind === 'points') return this.points({ ...asked, argument: key.name });
     if (key.kind === 'pointsPage') return this.pointsChoices(key.page);
-    // Asked which repository first, as the server key asks which server.
-    if (key.name === 'repos') return this.reportChoices();
+    // Asked which report first, then which server or which repository.
+    if (key.name === 'repos') return this.reportKinds();
     if (key.name === 'calendar') return this.calendarChoices();
     // And which job, rather than typing its name: for its card, or its points.
     if (key.name === 'job') return this.jobChoices();
@@ -381,6 +389,56 @@ export class TelegramCommandsService implements Answers {
     if (!later) return { lines: [text], markup: mainKeyboard() };
     // Whoever pressed a server's key in the calendar menu gets the main menu back.
     return { lines: [text], ...(pressed ? { markup: mainMenu({ selective: true }) } : {}), later: this.sending(asked, later) };
+  }
+
+  /**
+   * `/vms` — the machines a server backs up, as a PDF and an Excel: a minute
+   * or two, so what is said at once is that they are coming, and the files
+   * follow; a name that matches no server is said at once, and nothing follows.
+   */
+  machines(asked: Asked, pressed = false): Reply {
+    const tooSoon = this.tooSoon(`vms:${asked.argument.trim().toLowerCase()}`, asked.chat);
+    if (tooSoon) return tooSoon;
+    const { text, later } = this.estate.machines(asked.argument);
+    if (!later) return { lines: [text], markup: mainKeyboard() };
+    // Whoever pressed a server's key in the VM menu gets the main menu back.
+    return { lines: [text], ...(pressed ? { markup: mainMenu({ selective: true }) } : {}), later: this.sending(asked, later) };
+  }
+
+  /** The 📄 key: which report — the VMs under backup, or the repositories. */
+  private reportKinds(): Reply {
+    return {
+      lines: [
+        '📄 <b>Какой отчёт?</b>',
+        '',
+        `${REPORT_MACHINES} — каждая ВМ сервера: её задание, последняя точка, как прошёл запуск;`,
+        'ВМ в двух заданиях и старые цепочки на диске с тем, где их удалить. PDF и Excel.',
+        '',
+        `${REPORT_REPOSITORIES} — место, кто пишет и когда, бэкапы без задачи. PDF.`,
+        '',
+        'Выберите кнопкой под полем ввода.',
+      ],
+      markup: reportKindsMenu(),
+    };
+  }
+
+  /** The VM report's key: which server, or every server in one file. */
+  private machinesChoices(): Reply {
+    const servers = this.monitor.servers();
+    return {
+      lines: [
+        '💻 <b>ВМ под бэкапом</b>',
+        '',
+        'PDF и Excel: каждая ВМ, её задание и последняя точка, ВМ без свежей точки,',
+        'ВМ в двух заданиях, отключённые задания и старые цепочки на диске.',
+        '',
+        ...servers.map((server) => `${MACHINES}${escapeHtml(server.name)}${server.selected ? ' — выбранный' : ''}`),
+        `${EVERY_SERVER} — один файл на все`,
+        '',
+        'Выберите сервер кнопкой под полем ввода. Файлы придут через 1–2 минуты.',
+      ],
+      markup: machinesMenu(servers),
+    };
   }
 
   /**
@@ -709,7 +767,13 @@ export class TelegramCommandsService implements Answers {
       return { lines, markup, ...(answer.document ? { document: answer.document } : {}) };
     }
     // Any other file is its own next step: nothing to press under it.
-    if (answer.document) return { lines, document: answer.document };
+    if (answer.document) {
+      return {
+        lines,
+        document: answer.document,
+        ...(answer.also?.length ? { also: answer.also.map(({ caption, filename, content }) => ({ document: { filename, content }, caption })) } : {}),
+      };
+    }
     // Said to be coming: the answer that follows offers what it offers.
     if (answer.later) return { lines, ...(asked ? { later: this.sending(asked, answer.later) } : {}) };
     if (answer.jobs && answer.jobs.length > 0) {
