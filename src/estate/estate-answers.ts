@@ -3,6 +3,7 @@ import { aboutServer, escapeHtml, renderEvent } from '../telegram/format';
 import { TelegramStateStore } from '../telegram/state.store';
 import { Answer } from './answer';
 import { CalendarReports } from './calendar-reports';
+import { MachinesReports } from './machines-reports';
 import { addressable, digestEvent, summarise } from './digest';
 import { JobChoice, PointsChoice } from './job-choices';
 import { JobReports } from './job-reports';
@@ -62,6 +63,7 @@ export class EstateAnswers {
     private readonly jobReports: JobReports,
     private readonly pointsReports: PointsReports,
     private readonly calendarReports: CalendarReports,
+    private readonly machinesReports?: MachinesReports,
   ) {
     this.named = estates.all.length > 1;
   }
@@ -179,23 +181,41 @@ export class EstateAnswers {
    * at once with the names there are.
    */
   calendar(query: string): Answer {
-    const asked = query.trim().toLowerCase();
-    const estate = asked
-      ? this.estates.all.find(({ name, key }) => name.toLowerCase() === asked || key.toLowerCase() === asked) ??
-        this.estates.all.find(({ name }) => name.toLowerCase().includes(asked))
-      : this.estates.selected(this.store.selectedServer());
-    if (!estate) {
-      return {
-        text: [
-          `🔍 <b>Сервера «${escapeHtml(query.trim())}» нет</b>`,
-          '',
-          `Есть: ${this.estates.all.map(({ name }) => escapeHtml(name)).join(', ')}.`,
-        ].join('\n'),
-      };
-    }
-    return this.calendarReports.asked(estate);
+    const estate = serverNamed(this.estates, this.store, query);
+    return 'text' in estate ? estate : this.calendarReports.asked(estate);
+  }
+
+  /**
+   * The machines a server backs up, asked for: the Selected server, the one
+   * `query` names, or every server for «все».
+   */
+  machines(query: string): Answer {
+    if (!this.machinesReports) return { text: 'Отчёт по ВМ недоступен.' };
+    if (EVERY.has(query.trim().toLowerCase())) return this.machinesReports.asked(undefined);
+    const estate = serverNamed(this.estates, this.store, query);
+    return 'text' in estate ? estate : this.machinesReports.asked(estate);
   }
 }
+
+/** The server `query` names — by name or key, or a part of the name — or the Selected one for none; else what there is. */
+const serverNamed = (estates: ServerEstates, store: TelegramStateStore, query: string): ServerEstate | Answer => {
+  const asked = query.trim().toLowerCase();
+  const estate = asked
+    ? estates.all.find(({ name, key }) => name.toLowerCase() === asked || key.toLowerCase() === asked) ??
+      estates.all.find(({ name }) => name.toLowerCase().includes(asked))
+    : estates.selected(store.selectedServer());
+  if (estate) return estate;
+  return {
+    text: [
+      `🔍 <b>Сервера «${escapeHtml(query.trim())}» нет</b>`,
+      '',
+      `Есть: ${estates.all.map(({ name }) => escapeHtml(name)).join(', ')}.`,
+    ].join('\n'),
+  };
+};
+
+/** What asks for every server at once. */
+const EVERY = new Set(['все', 'всё', 'all', 'все серверы', 'всех']);
 
 /** The server a question is about: the one its Button named, else the Selected server. */
 const asked = (estates: ServerEstates, store: TelegramStateStore, server?: string): ServerEstate =>

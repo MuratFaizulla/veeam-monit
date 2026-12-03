@@ -200,6 +200,14 @@ function idleAnswers() {
       text: `⏳ календарь ${query}`,
       later: async () => ({ text: `календарь ${query}`, document: { filename: 'calendar.pdf', content: Buffer.from('%PDF') } }),
     }),
+    machines: (query) => ({
+      text: `⏳ ВМ ${query}`,
+      later: async () => ({
+        text: `ВМ ${query}`,
+        document: { filename: 'vms.pdf', content: Buffer.from('%PDF') },
+        also: [{ filename: 'vms.xlsx', content: Buffer.from('PK'), caption: 'Excel' }],
+      }),
+    }),
   };
 }
 

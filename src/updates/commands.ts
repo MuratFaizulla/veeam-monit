@@ -31,6 +31,8 @@ export interface Reply {
   markup?: TelegramMarkup;
   /** A file the answer is; `lines` are its caption. */
   document?: TelegramFile;
+  /** Files sent right after `document`, each under its own caption, as HTML. */
+  also?: Array<{ document: TelegramFile; caption: string }>;
   /**
    * The Reply this one says is coming — a report that takes a minute or two
    * to read and print. Made after this one is said, without holding up
@@ -64,6 +66,7 @@ export interface Answers {
   points(asked: Asked): Promise<Reply>;
   repositories(asked: Asked): Reply;
   calendar(asked: Asked): Reply;
+  machines(asked: Asked): Reply;
   knownTopics(asked: Asked): Reply;
   clear(asked: Asked): Promise<Reply>;
 }
@@ -190,6 +193,17 @@ const DECLARED = [
       'Без имени — выбранный сервер, с именем — другой: <code>/calendar ast01</code>.',
     ],
     answer: (answers, asked) => answers.calendar(asked),
+  },
+  {
+    name: 'vms',
+    argument: '<сервер>',
+    menu: 'ВМ под бэкапом в PDF и Excel: /vms, /vms сервер или /vms все',
+    help: [
+      'ВМ под бэкапом в PDF и Excel: каждая ВМ, её задание, последняя точка и как прошёл',
+      'запуск, ВМ в двух заданиях, старые цепочки на диске и где их удалить в Veeam.',
+      'Без имени — выбранный сервер, с именем — другой: <code>/vms ast01</code>, все сразу — <code>/vms все</code>.',
+    ],
+    answer: (answers, asked) => answers.machines(asked),
   },
   {
     name: 'check',

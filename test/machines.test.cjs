@@ -1,0 +1,386 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { inflateRawSync } = require('zlib');
+
+const { CHAT, world, estatesOf } = require('./world.cjs');
+const { machinesReportOf, chainsOf, oldChainViews, bytesOf, kindOf } = require('../dist/estate/machines-report');
+const { readMachinesServer, readChainSizes, addressOf } = require('../dist/estate/machines-reports');
+const { machinesReportPage, chainNote } = require('../dist/estate/machines-report-page');
+const { machinesWorkbook } = require('../dist/estate/machines-workbook');
+const { workbook, columnName, crc32 } = require('../dist/estate/xlsx');
+const { EstateAnswers } = require('../dist/estate/estate-answers');
+
+/* ------------------------------------------------------------------ *
+ * The VM report: every machine a server backs up, and the old chains
+ * ------------------------------------------------------------------ */
+
+const TZ = 'Asia/Qyzylorda'; // +05:00, no summer time
+const AT = Date.parse('2026-12-03T05:00:00Z'); // 10:00 on 03.12, local
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const GB = 2 ** 30;
+
+const include = (name, host = 'vc01.example.kz', type = 'VirtualMachine', size = 10 * GB) => ({ name, host, type, size });
+const backupJob = (id, name, over = {}) => ({
+  id,
+  name,
+  type: 'Backup',
+  disabled: false,
+  manual: false,
+  schedule: 'ежедневно в 22:00',
+  retention: '7 дней',
+  repositoryId: 'rA',
+  includes: [],
+  lastRun: { at: AT - 12 * HOUR, result: 'success' },
+  dueSince: AT - 12 * HOUR,
+  ...over,
+});
+const points = (name, ...ago) => ago.map((hours) => ({ name, at: AT - hours * HOUR }));
+const REPO_KEY = 'smb:bkp01:100';
+
+/** One server with a job of every kind the report tells apart. */
+const veeam01 = () => ({
+  server: 'veeam01',
+  address: '10.0.0.5',
+  repositories: [{ id: 'rA', name: 'AST01_FAS8200_7K_BKP01', key: REPO_KEY }],
+  jobs: [
+    backupJob('j1', 'WEB_daily', {
+      includes: [include('web01'), include('db01'), include('app01'), include('old01')],
+      tasks: [
+        { name: 'web01', result: 'success' },
+        { name: 'db01', result: 'failed', reason: 'Snapshot creation failed' },
+        { name: 'old01', result: 'success' },
+      ],
+    }),
+    backupJob('j2', 'TEST_manual', { manual: true, schedule: 'только вручную', includes: [include('test01')], lastRun: undefined, dueSince: undefined }),
+    backupJob('j3', 'WEB_replica', { type: 'VSphereReplica', repositoryId: undefined, includes: [include('web01')], tasks: [{ name: 'web01', result: 'success' }] }),
+    backupJob('j4', 'TTC_vdc', {
+      type: 'CloudDirectorBackup',
+      includes: [{ name: 'ttc_main_vdc', host: 'vcd01.example.kz', type: 'OrganizationVDC' }],
+      tasks: [{ name: 'vm-a', result: 'success' }, { name: 'vm-b', result: 'warning', reason: 'Guest tools are not running' }],
+    }),
+    backupJob('j5', 'WEB_second', { includes: [include('web01')], tasks: [{ name: 'web01', result: 'success' }] }),
+    backupJob('j6', 'OLD_disabled', { disabled: true, description: 'Заявка #40816339, хранить до 01.03.2027', includes: [include('gone01')], lastRun: { at: AT - 30 * DAY, result: 'success' } }),
+  ],
+  backups: [
+    { id: 'b1', name: 'WEB_daily', jobId: 'j1', repositoryId: 'rA', points: [...points('web01', 11, 35), ...points('db01', 48), ...points('old01', 72), ...points('ns01c', 100, 124)] },
+    { id: 'b2', name: 'TEST_manual', jobId: 'j2', repositoryId: 'rA', points: points('test01', 24 * 20) },
+    { id: 'b4', name: 'TTC_vdc', jobId: 'j4', repositoryId: 'rA', points: [...points('vm-a', 11), ...points('vm-b', 11), ...points('TTC vApp', 11)] },
+    { id: 'b5', name: 'WEB_second', jobId: 'j5', repositoryId: 'rA', points: points('web01', 11) },
+    { id: 'b6', name: 'OLD_disabled', jobId: 'j6', repositoryId: 'rA', points: points('gone01', 30 * 24) },
+  ],
+});
+
+test('each machine stands by its own run and its newest point: fresh, failed, missing, late, by hand, replicated', () => {
+  const report = machinesReportOf({ at: AT, servers: [veeam01()], scope: ['veeam01'] });
+  const row = (vm, job) => report.rows.find((one) => one.vm === vm && one.job === job);
+
+  assert.deepEqual([row('web01', 'WEB_daily').state, row('web01', 'WEB_daily').stateText], ['ok', 'свежая']);
+  assert.equal(row('web01', 'WEB_daily').points, 2);
+  assert.equal(row('web01', 'WEB_daily').size, 10 * GB);
+  // Its run failed: said so with Veeam's words, whatever its points.
+  assert.deepEqual([row('db01', 'WEB_daily').state, row('db01', 'WEB_daily').stateText, row('db01', 'WEB_daily').reason], ['crit', 'ошибка', 'Snapshot creation failed']);
+  // Named by the job, never in its run, no point.
+  assert.equal(row('app01', 'WEB_daily').stateText, 'нет точки');
+  assert.match(row('app01', 'WEB_daily').reason, /в последнем запуске её не было/);
+  // In the run, yet its newest point is older than the run.
+  assert.deepEqual([row('old01', 'WEB_daily').state, row('old01', 'WEB_daily').stateText], ['warn', 'точка старая']);
+  assert.equal(row('test01', 'TEST_manual').stateText, 'вручную');
+  assert.equal(row('web01', 'WEB_replica').stateText, 'реплика: успешно');
+  // An Org VDC: its machines are the ones its run took, named by what holds them.
+  assert.deepEqual([row('vm-a', 'TTC_vdc').via, row('vm-a', 'TTC_vdc').vcenter, row('vm-a', 'TTC_vdc').kind], ['из ttc_main_vdc', 'vcd01.example.kz', 'vCD']);
+  assert.deepEqual([row('vm-b', 'TTC_vdc').state, row('vm-b', 'TTC_vdc').reason], ['warn', 'Guest tools are not running']);
+  assert.equal(row('TTC vApp', 'TTC_vdc'), undefined, 'a vApp point is not a machine');
+  assert.equal(report.jobs, 5);
+
+  // Two scheduled backups of one machine are a double; a replica beside a backup is not.
+  assert.deepEqual(report.twice, [{ vm: 'web01', vcenter: 'vc01.example.kz', jobs: ['WEB_daily', 'WEB_second'] }]);
+  assert.deepEqual(report.disabled, [{ server: 'veeam01', job: 'OLD_disabled', machines: ['gone01'], note: 'Заявка #40816339, хранить до 01.03.2027' }]);
+
+  assert.equal(report.verdict.status, 'crit');
+  assert.equal(report.findings[0].status, 'crit');
+  assert.match(report.findings[0].title, /^WEB_daily: 1 ВМ с ошибкой$/);
+  assert.ok(report.findings.some((finding) => /в двух заданиях/.test(finding.title)));
+});
+
+test('a run due by the schedule that never came leaves every point of the job late', () => {
+  const server = veeam01();
+  server.jobs = [backupJob('j1', 'WEB_daily', { includes: [include('web01')], lastRun: { at: AT - 3 * DAY, result: 'success' }, tasks: [{ name: 'web01', result: 'success' }] })];
+  server.backups = [{ id: 'b1', name: 'WEB_daily', jobId: 'j1', repositoryId: 'rA', points: points('web01', 71) }];
+  const [row] = machinesReportOf({ at: AT, servers: [server], scope: ['veeam01'] }).rows;
+  assert.deepEqual([row.state, row.reason], ['warn', 'запуск по расписанию не состоялся']);
+});
+
+/** veeam01 and a second server, veeam02, on one share: a chain of each kind the old-chains section tells apart. */
+const twoServers = () => {
+  const a = veeam01();
+  a.jobs.push(backupJob('jd', 'MOVED_job', { disabled: true, includes: [], lastRun: { at: AT - 10 * DAY, result: 'success' } }));
+  a.backups.push(
+    // veeam02's live chain, imported here: the same newest point.
+    { id: 'a1', name: 'LIVE_on_02', jobId: '00000000-0000-0000-0000-000000000000', repositoryId: 'rA', points: points('x1', 20, 44) },
+    // The same name, written once and left: a newer chain of it lives.
+    { id: 'a3', name: 'LIVE_on_02', repositoryId: 'rA', points: points('x1', 200 * 24, 210 * 24) },
+    // Nobody's.
+    { id: 'a2', name: 'OLD_JOB', repositoryId: 'rA', points: [...points('o1', 400 * 24, 410 * 24), ...points('o2', 400 * 24)] },
+    // Growing under an old name: somebody writes it.
+    { id: 'a7', name: 'RENAMED', repositoryId: 'rA', points: points('r1', 30) },
+    // Switched off here, carried on by veeam02 after it.
+    { id: 'a5', name: 'MOVED_job', jobId: 'jd', repositoryId: 'rA', points: points('m1', 24, 11 * 24) },
+    { id: 'a6', name: 'EMPTY', repositoryId: 'rA', points: [] },
+  );
+  const b = {
+    server: 'veeam02',
+    repositories: [
+      { id: 'rB', name: 'BKP01', key: REPO_KEY },
+      { id: 'rX', name: 'ONLY_02', key: 'smb:only02:50' },
+    ],
+    jobs: [backupJob('k1', 'LIVE_on_02', { repositoryId: 'rB', includes: [include('x1')], tasks: [{ name: 'x1', result: 'success' }] })],
+    backups: [
+      { id: 'c1', name: 'LIVE_on_02', jobId: 'k1', repositoryId: 'rB', points: points('x1', 20, 44) },
+      // Old, but on a share veeam01 does not use.
+      { id: 'c9', name: 'ELSEWHERE', repositoryId: 'rX', points: points('e1', 500 * 24) },
+    ],
+  };
+  return { at: AT, servers: [a, b], scope: ['veeam01'] };
+};
+
+test('an old chain is one nobody writes on any server; a live one imported from another server is not old', () => {
+  const { chains, hidden } = chainsOf(twoServers());
+  const of = (kind) => chains.filter((chain) => chain.kind === kind).map((chain) => chain.name);
+
+  assert.deepEqual(of('deleted'), ['OLD_JOB', 'EMPTY']);
+  assert.deepEqual(of('stale'), ['LIVE_on_02']);
+  assert.deepEqual(of('disabled'), ['OLD_disabled']);
+  assert.deepEqual(of('removed'), ['ns01c']);
+  assert.ok(!chains.some((chain) => chain.name === 'ELSEWHERE'), 'not on a repository of this server');
+  assert.deepEqual(hidden, { growing: 1, carriedOn: ['MOVED_job'] });
+
+  const old = chains.find((chain) => chain.name === 'OLD_JOB');
+  assert.deepEqual([old.machines, old.points, old.first, old.last, old.repository], [2, 3, AT - 410 * DAY, AT - 400 * DAY, 'AST01_FAS8200_7K_BKP01']);
+  assert.equal(chains.find((chain) => chain.kind === 'disabled').note, 'Заявка #40816339, хранить до 01.03.2027');
+  const removed = chains.find((chain) => chain.kind === 'removed');
+  assert.deepEqual([removed.job, removed.points, removed.last], ['WEB_daily', 2, AT - 100 * HOUR]);
+
+  assert.equal(chainNote(chains.find((chain) => chain.name === 'EMPTY'), false), 'пустая запись, точек нет: Remove from configuration');
+  assert.equal(chainNote(removed, false), 'в задании WEB_daily');
+  assert.equal(chainNote(old, false), 'числится на: veeam01');
+});
+
+test('an old chain\'s size is read from whichever server lists its files', async () => {
+  const reading = twoServers();
+  const asked = [];
+  const readers = new Map([
+    ['veeam01', { backupFiles: async (id) => { asked.push(`veeam01:${id}`); throw new Error('Veeam API responded with HTTP 404'); } }],
+    ['veeam02', { backupFiles: async (id) => { asked.push(`veeam02:${id}`); return [{ backupSize: 3 * GB }, { backupSize: 2 * GB }]; } }],
+  ]);
+  // The stale chain's view on veeam01 is the only one: its size stays unknown.
+  assert.ok(oldChainViews(reading).every((views) => views.length >= 1));
+  // Seen by both servers: veeam02 lists its files.
+  reading.servers[1].backups.push({ id: 'c2', name: 'OLD_JOB', repositoryId: 'rB', points: [...points('o1', 400 * 24, 410 * 24), ...points('o2', 400 * 24)] });
+  await readChainSizes(reading, readers);
+  const { chains } = chainsOf(reading);
+  const old = chains.find((chain) => chain.name === 'OLD_JOB');
+  assert.equal(old.size, 5 * GB);
+  assert.deepEqual(old.servers, ['veeam01', 'veeam02']);
+  assert.ok(asked.includes('veeam01:a2') && asked.includes('veeam02:c2'), asked.join());
+  assert.equal(chains.find((chain) => chain.name === 'EMPTY').size, undefined);
+});
+
+test('every server at once: one list, the doubles across servers, each old chain once', () => {
+  const reading = twoServers();
+  reading.scope = ['veeam01', 'veeam02'];
+  const report = machinesReportOf(reading);
+  assert.equal(report.every, true);
+  assert.equal(report.title, 'Все серверы');
+  assert.deepEqual(report.servers.map((server) => server.name), ['veeam01', 'veeam02']);
+  assert.ok(report.rows.some((row) => row.server === 'veeam02'));
+  assert.equal(report.chains.filter((chain) => chain.name === 'OLD_JOB').length, 1);
+  assert.ok(report.chains.some((chain) => chain.name === 'ELSEWHERE'), 'every server\'s repositories now');
+});
+
+test('the PDF names the server by its address, and the old chains by where to delete them', () => {
+  const server = veeam01();
+  server.jobs[0].includes.push(include('<b>evil</b>'));
+  const report = machinesReportOf({ at: AT, servers: [server], scope: ['veeam01'] });
+  const html = machinesReportPage(report, TZ);
+  assert.match(html, /<h1 class="g-title">veeam01 · 10\.0\.0\.5<\/h1>/);
+  assert.match(html, /Все ВМ по vCenter/);
+  assert.match(html, /&lt;b&gt;evil&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<b>evil<\/b>/);
+  assert.match(html, /Старые цепочки на диске/);
+  assert.match(html, /Home → Backups → Disk → задание → раскрыть → ВМ → Delete from disk/);
+  assert.match(html, /Snapshot creation failed/);
+});
+
+/** The files of a zip, by name: enough of one to read back what `workbook` wrote. */
+const unzip = (buffer) => {
+  const files = new Map();
+  for (let at = 0; buffer.readUInt32LE(at) === 0x04034b50; ) {
+    const size = buffer.readUInt32LE(at + 18);
+    const nameLength = buffer.readUInt16LE(at + 26);
+    const extra = buffer.readUInt16LE(at + 28);
+    const name = buffer.toString('utf8', at + 30, at + 30 + nameLength);
+    const start = at + 30 + nameLength + extra;
+    files.set(name, inflateRawSync(buffer.subarray(start, start + size)).toString('utf8'));
+    at = start + size;
+  }
+  return files;
+};
+
+test('the Excel beside it: the machines with a filter on every column, the old chains with how to delete them', () => {
+  const report = machinesReportOf({ ...twoServers(), servers: twoServers().servers });
+  const files = unzip(machinesWorkbook(report, TZ));
+  assert.deepEqual([...files.keys()].slice(0, 5), ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml']);
+  assert.match(files.get('xl/workbook.xml'), /<sheet name="Сводка".*<sheet name="ВМ".*<sheet name="Старые цепочки"/);
+  const machines = files.get('xl/worksheets/sheet2.xml');
+  assert.match(machines, /<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"\/>/);
+  assert.match(machines, /<autoFilter ref="A1:P\d+"\/>/);
+  assert.match(machines, /<t xml:space="preserve">web01<\/t>/);
+  assert.match(machines, /Snapshot creation failed/);
+  const chains = files.get('xl/worksheets/sheet3.xml');
+  assert.match(chains, /OLD_JOB/);
+  assert.match(chains, /Home → Backups → Disk \(Orphaned\) → цепочка → Delete from disk/);
+  // A date is a number Excel sorts by: the newest point of web01, 11 hours before the reading, on the operator's clock.
+  const serial = (AT - 11 * HOUR + 5 * HOUR) / DAY + 25569;
+  assert.ok(machines.includes(`<v>${serial}</v>`), 'the date as a serial');
+});
+
+test('the workbook is a zip Excel reads: names, escaping, columns past Z, the checksum', () => {
+  assert.deepEqual([0, 25, 26, 701, 702].map(columnName), ['A', 'Z', 'AA', 'ZZ', 'AAA']);
+  assert.equal(crc32(Buffer.from('123456789')), 0xcbf43926);
+  const files = unzip(workbook([{ name: 'a/b:c', head: true, rows: [['x & <y>', 1.5, new Date(Date.UTC(2026, 0, 1))], ['\u0007bell']] }]));
+  const sheet = files.get('xl/worksheets/sheet1.xml');
+  assert.match(files.get('xl/workbook.xml'), /<sheet name="a b c"/);
+  assert.match(sheet, /x &amp; &lt;y&gt;/);
+  assert.match(sheet, /<v>1\.5<\/v>/);
+  assert.match(sheet, /<v>46023<\/v>/);
+  assert.match(sheet, /<t xml:space="preserve">bell<\/t>/);
+});
+
+test('a size as Veeam words it, and a job\'s kind', () => {
+  assert.equal(bytesOf('3,9 TB'), Math.round(3.9 * 2 ** 40));
+  assert.equal(bytesOf('62 GB'), 62 * GB);
+  assert.equal(bytesOf('0 B'), 0);
+  assert.equal(bytesOf('n/a'), undefined);
+  assert.equal(bytesOf(undefined), undefined);
+  assert.deepEqual(['Backup', 'CloudDirectorBackup', 'VSphereReplica', 'BackupCopy', 'WindowsAgentBackup'].map(kindOf), ['Backup', 'vCD', 'Replica', 'Copy', 'WindowsAgentBackup']);
+});
+
+test('a server is read for its machines: configurations filled in one by one, the newest run, what was due', async () => {
+  const asked = [];
+  const reader = {
+    jobStates: async () => [
+      { id: 'j1', name: 'WEB_daily', type: 'Backup', status: 'active', result: 'success' },
+      { id: 'j2', name: 'OFF', type: 'Backup', status: 'disabled', result: 'success', lastRun: '2026-10-01T22:00:00+05:00' },
+    ],
+    jobConfigurations: async () => [
+      { id: 'j1', name: 'WEB_daily', type: 'Backup', schedule: { runAutomatically: true, daily: { isEnabled: true, dailyKind: 'Everyday', localTime: '22:00' } }, storage: { backupRepositoryId: 'rA', retentionPolicy: { type: 'Days', quantity: 7 } } },
+      { id: 'j2', name: 'OFF', type: 'Backup', isDisabled: true },
+    ],
+    jobConfiguration: async (id) => {
+      asked.push(`config:${id}`);
+      return id === 'j1'
+        ? { id, name: 'WEB_daily', type: 'Backup', schedule: { runAutomatically: true, daily: { isEnabled: true, dailyKind: 'Everyday', localTime: '22:00' } }, storage: { backupRepositoryId: 'rA', retentionPolicy: { type: 'Days', quantity: 7 } }, virtualMachines: { includes: [{ name: 'web01', hostName: 'vc01', type: 'VirtualMachine', size: '62 GB' }] } }
+        : { id, name: 'OFF', type: 'Backup', isDisabled: true, description: 'Created by MGMT\\svc at 1/1/2020', virtualMachines: { includes: [{ name: 'gone01', hostName: 'vc01', type: 'VirtualMachine', size: '40 GB' }] } };
+    },
+    repositoryStates: async () => [{ id: 'rA', name: 'BKP01', type: 'Smb', path: '\\\\10.0.0.1\\BKP01', capacityGB: 102400 }],
+    backups: async () => [{ id: 'b1', name: 'WEB_daily', jobId: 'j1', repositoryId: 'rA' }],
+    restorePoints: async () => [{ backupId: 'b1', name: 'web01', creationTime: '2026-12-02T22:10:00+05:00' }],
+    sessionsCreatedAfter: async () => [
+      { id: 's2', jobId: 'j1', sessionType: 'BackupJob', creationTime: '2026-12-02T22:00:00+05:00', endTime: '2026-12-02T22:30:00+05:00', result: { result: 'Success' } },
+      { id: 's1', jobId: 'j1', sessionType: 'BackupJob', creationTime: '2026-12-01T22:00:00+05:00', endTime: '2026-12-01T22:30:00+05:00', result: { result: 'Failed' } },
+      // Still going: not the newest finished one.
+      { id: 's3', jobId: 'j1', sessionType: 'BackupJob', creationTime: '2026-12-03T09:00:00+05:00' },
+    ],
+    machineResults: async (id) => {
+      asked.push(`tasks:${id}`);
+      return [{ name: 'web01', result: 'success', reason: '' }];
+    },
+  };
+  const server = await readMachinesServer('veeam01', reader, 'machines', AT, TZ);
+  assert.deepEqual(asked, ['config:j1', 'config:j2', 'tasks:s2']);
+  const [web, off] = server.jobs;
+  assert.deepEqual(web.lastRun, { at: Date.parse('2026-12-02T22:00:00+05:00'), result: 'success' });
+  assert.deepEqual(web.tasks, [{ name: 'web01', result: 'success' }]);
+  assert.equal(web.retention, '7 дней');
+  assert.equal(web.dueSince, Date.parse('2026-12-02T22:00:00+05:00'));
+  assert.equal(off.disabled, true);
+  assert.deepEqual(off.includes, [{ name: 'gone01', host: 'vc01', type: 'VirtualMachine', size: 40 * GB }]);
+  // Older than the sessions read: when it last ran comes from its state.
+  assert.equal(off.lastRun.at, Date.parse('2026-10-01T22:00:00+05:00'));
+  assert.deepEqual(server.repositories, [{ id: 'rA', name: 'BKP01', key: 'smb:bkp01:100' }]);
+  assert.deepEqual(server.backups[0].points, [{ name: 'web01', at: Date.parse('2026-12-02T22:10:00+05:00') }]);
+  assert.equal(server.error, undefined);
+});
+
+test('a server that will not give its points is read for the rest, and says what it did not give', async () => {
+  const reader = {
+    jobStates: async () => [],
+    jobConfigurations: async () => [],
+    jobConfiguration: async () => ({}),
+    repositoryStates: async () => [],
+    backups: async () => [{ id: 'b1', name: 'X' }],
+    restorePoints: async () => { throw new Error('timeout of 30000ms exceeded'); },
+    sessionsCreatedAfter: async () => [],
+    machineResults: async () => [],
+  };
+  const server = await readMachinesServer('veeam01', reader, 'chains', AT, TZ);
+  assert.equal(server.backups.length, 1);
+  assert.equal(server.error, 'точки: timeout of 30000ms exceeded');
+});
+
+test('a server\'s address is what its name resolves to, or its address as written', async () => {
+  assert.equal(await addressOf('https://10.1.2.3:9419'), '10.1.2.3');
+  assert.match(await addressOf('https://localhost:9419'), /^(127\.0\.0\.1|::1)$/);
+  assert.equal(await addressOf('not a url'), undefined);
+});
+
+test('/vms is about the Selected server, the one its name points at, or every server', () => {
+  const servers = [
+    { name: 'veeam01ast01', key: 'ast01' },
+    { name: 'veeamtonit', key: 'tonit' },
+  ];
+  const store = { selectedServer: () => 'tonit' };
+  const reports = { asked: (estate) => ({ text: `ВМ ${estate ? estate.name : 'все'}`, later: async () => ({ text: 'pdf' }) }) };
+  const answers = new EstateAnswers(estatesOf(servers), store, undefined, undefined, undefined, undefined, reports);
+  assert.equal(answers.machines('').text, 'ВМ veeamtonit');
+  assert.equal(answers.machines('ast').text, 'ВМ veeam01ast01');
+  assert.equal(answers.machines('Все').text, 'ВМ все');
+  const none = answers.machines('baas');
+  assert.match(none.text, /Сервера «baas» нет/);
+  assert.equal(none.later, undefined);
+});
+
+/* ------------------------------------------------------------------ *
+ * The menu: 📄 asks which report, then which server
+ * ------------------------------------------------------------------ */
+
+const FORUM = { id: Number(CHAT), type: 'supergroup', is_forum: true };
+const typed = (w, text) => w.updates.handleUpdate({
+  update_id: Math.floor(Math.random() * 1e6),
+  message: { message_id: 50, message_thread_id: 1, is_topic_message: true, text, chat: FORUM },
+});
+const labels = (markup) => markup.keyboard.map((row) => row.map((key) => key.text));
+
+test('the 📄 key asks which report; the VM key offers every server and all of them; a key sends a PDF and an Excel', async () => {
+  const w = world();
+  await typed(w, '📄 Отчёт');
+  assert.deepEqual(labels(w.api.sent().at(-1).reply_markup), [['💻 ВМ под бэкапом'], ['🗃 Репозитории'], ['⬅️ На главную']]);
+
+  await typed(w, '💻 ВМ под бэкапом');
+  const menu = w.api.sent().at(-1);
+  assert.match(menu.text, /^💻 <b>ВМ под бэкапом<\/b>/);
+  const keys = labels(menu.reply_markup).flat();
+  assert.ok(keys.some((key) => /^💻 (?!Все|ВМ)/.test(key)), keys.join());
+  assert.deepEqual(labels(menu.reply_markup).slice(-2), [['💻 Все серверы'], ['⬅️ На главную']]);
+  assert.equal(menu.reply_markup.selective, true);
+
+  w.api.reset();
+  await typed(w, '💻 Все серверы');
+  await w.commands.settled();
+  assert.equal(w.api.sent()[0].text, '⏳ ВМ все');
+  assert.deepEqual(labels(w.api.sent()[0].reply_markup)[0], ['🖥 Серверы', '📄 Отчёт'], 'и главное меню вернулось');
+  const files = w.api.of('sendDocument');
+  assert.deepEqual(files.map((file) => file.document.filename), ['vms.pdf', 'vms.xlsx']);
+  assert.equal(files[1].caption, 'Excel');
+});

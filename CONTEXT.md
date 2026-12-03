@@ -316,6 +316,27 @@ What it says is `src/estate/repository-report.ts`, pure; reading and
 answering, `src/estate/repository-reports.ts`; the page,
 `src/estate/repository-report-page.ts`; printing, `src/estate/report-printer.ts`.
 
+## VM report
+
+Every machine a server backs up, as one PDF `/vms` sends and an Excel of the
+same rows: each machine's job, its newest restore point, how it stands, and
+at the end the **old chains** on the repositories.
+
+A machine is one the job's newest **Run** took, or one the job names by
+itself; one in a container a job names (an Org VDC, a vApp, a folder) is
+known by the run alone. It stands first by its own result in that run, then
+by its newest point: older than that run, or than the newest **Scheduled
+start** at least twelve hours old, is late.
+
+An **old chain** is a backup no enabled job on any server writes. Servers
+sharing a folder each list its chains, the ones of other servers as
+imported; two listings are one chain when they are in one folder, under one
+name, with the same newest point, and a chain is live when any listing of it
+is a live job's. One that grew in the last two weeks is somebody's, under
+whatever name; a switched-off job's chain that grew after its last run is
+carried on by another server. Neither is old. What is old is said, never
+deleted, and never called safe to delete.
+
 ## Job report
 
 One job over a month, asked for by the Button under its Job card, as a PDF:
