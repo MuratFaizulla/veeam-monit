@@ -27,13 +27,21 @@ export interface TelegramMessage {
   message_thread_id?: number;
   is_topic_message?: boolean;
   forum_topic_created?: TelegramForumTopicCreated;
+  /** The Buttons under the message, as Telegram holds them now. */
+  reply_markup?: TelegramKeyboard;
+  /**
+   * Set on a message only one person sees (Bot API 10.2); its `message_id` is
+   * then 0, and it is edited by this id and its receiver instead.
+   */
+  ephemeral_message_id?: number;
 }
 
-/** One button under a message. `callback_data` is capped at 64 bytes by Telegram. */
-export interface TelegramButton {
-  text: string;
-  callback_data: string;
-}
+/**
+ * One button under a message. `callback_data` is capped at 64 bytes by
+ * Telegram. A disabled one (Bot API 10.3) does nothing when pressed, and
+ * carries no data: Telegram takes exactly one kind per button.
+ */
+export type TelegramButton = { text: string; callback_data: string } | { text: string; disabled: Record<string, never> };
 
 /** Rows of buttons attached to a message. */
 export interface TelegramKeyboard {

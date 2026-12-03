@@ -781,3 +781,143 @@ test('/clear says what went, what will not, and what it deletes once Telegram an
   assert.match(answer, /\n1 не поддались — у меня нет права удалять чужие сообщения, или им больше двух суток\./);
   assert.match(answer, /\n1 удалю чуть позже — Telegram сейчас не отвечает\./);
 });
+
+/* ------------------------------------------------------------------ *
+ * Answers for one, and Buttons that wait (Bot API 10.2, 10.3)
+ * ------------------------------------------------------------------ */
+
+/** A press of the Button that sent `data`, under a message carrying `markup`; `message` adds to it. */
+const pressedUnder = (w, data, markup, message = {}) => w.updates.handleUpdate({
+  update_id: Math.floor(Math.random() * 1e6),
+  callback_query: {
+    id: 'cb-one',
+    data,
+    from: { id: 7001, first_name: 'Оператор' },
+    message: { message_id: 61, message_thread_id: 1, is_topic_message: true, chat: FORUM, reply_markup: markup, ...message },
+  },
+});
+
+test('a pressed Button is answered to whoever pressed it alone', async () => {
+  const { encode } = require('../dist/updates/keyboard');
+  const w = world();
+
+  await pressed(w, encode({ kind: 'summary' }));
+
+  const [answer] = w.api.sent();
+  assert.equal(answer.text, 'сводка');
+  assert.deepEqual(answer.ephemeral_message_parameters, { callback_query_id: 'cb-commands' });
+  // Its Buttons come with it: «🔄 Обновить» under the summary.
+  assert.ok(answer.reply_markup.inline_keyboard.length > 0);
+  // The press is still acknowledged, as Telegram asks of an ephemeral reply too.
+  assert.deepEqual(w.api.of('answerCallbackQuery'), [{ callback_query_id: 'cb-commands' }]);
+  // Nothing of it is left in General for /clear: it is nobody else's.
+  assert.equal(w.store.answerLog.inTopic(CHAT).length, 0);
+});
+
+test('an answer for one that Telegram refuses is said to everybody', async () => {
+  const { encode } = require('../dist/updates/keyboard');
+  const w = world({}, {
+    sendMessage: (payload) => (payload.ephemeral_message_parameters
+      ? { ok: false, error_code: 400, description: 'Bad Request: ephemeral messages are not supported' }
+      : undefined),
+  });
+
+  await pressed(w, encode({ kind: 'status' }));
+
+  const [whispered, said] = w.api.sent();
+  assert.ok(whispered.ephemeral_message_parameters);
+  assert.equal(said.ephemeral_message_parameters, undefined);
+  assert.match(said.text, /Veeam Monitor/);
+});
+
+test('TELEGRAM_EPHEMERAL_ANSWERS=false says every answer to everybody', async () => {
+  const { encode } = require('../dist/updates/keyboard');
+  const w = world({ TELEGRAM_EPHEMERAL_ANSWERS: 'false' });
+
+  await pressed(w, encode({ kind: 'summary' }));
+
+  assert.equal(w.api.sent().length, 1);
+  assert.equal(w.api.sent()[0].ephemeral_message_parameters, undefined);
+});
+
+test('what /clear took away is said to everybody, with the menu it puts back', async () => {
+  const { encode } = require('../dist/updates/keyboard');
+  const w = world();
+  await typed(w, '/status');
+
+  await pressed(w, encode({ kind: 'clear' }));
+
+  const answer = w.api.sent().at(-1);
+  assert.match(answer.text, /Убрано/);
+  assert.ok(answer.reply_markup.keyboard, 'меню под полем ввода');
+  assert.equal(answer.ephemeral_message_parameters, undefined);
+});
+
+test('a report\'s Button is disabled while it is made, and given back once it is sent', async () => {
+  const { encode, cardKeyboard, BUSY_TEXT } = require('../dist/updates/keyboard');
+  const w = world();
+  const card = cardKeyboard('j1', SERVER);
+  const report = encode({ kind: 'report', id: 'j1', server: SERVER });
+
+  await pressedUnder(w, report, card);
+  await w.commands.settled();
+
+  const [making, given] = w.api.of('editMessageReplyMarkup');
+  assert.equal(making.message_id, 61);
+  const buttons = making.reply_markup.inline_keyboard.flat();
+  // Only the pressed one, with no data left to press: Telegram takes one kind a button.
+  assert.deepEqual(buttons.find((button) => button.disabled), { text: BUSY_TEXT, disabled: {} });
+  assert.equal(buttons.filter((button) => button.disabled).length, 1);
+  assert.deepEqual(buttons.filter((button) => !button.disabled), card.inline_keyboard.flat().filter((button) => button.callback_data !== report));
+  assert.deepEqual(given.reply_markup, card);
+  // Disabled before the file, given back after it.
+  const order = w.api.calls.map((call) => call.method).filter((method) => ['editMessageReplyMarkup', 'sendDocument'].includes(method));
+  assert.deepEqual(order, ['editMessageReplyMarkup', 'sendDocument', 'editMessageReplyMarkup']);
+  // The report is the team's: said to everybody.
+  assert.equal(w.api.sent()[0].ephemeral_message_parameters, undefined);
+});
+
+test('a report asked again within seconds is said to have been asked, to its presser alone', async () => {
+  const { encode, cardKeyboard } = require('../dist/updates/keyboard');
+  const w = world();
+  const report = encode({ kind: 'report', id: 'j1', server: SERVER });
+
+  await pressedUnder(w, report, cardKeyboard('j1', SERVER));
+  await pressedUnder(w, report, cardKeyboard('j1', SERVER));
+  await w.commands.settled();
+
+  const again = w.api.sent().at(-1);
+  assert.match(again.text, /Уже запрошено/);
+  assert.deepEqual(again.ephemeral_message_parameters, { callback_query_id: 'cb-one' });
+  // The second press disabled nothing: it made nothing.
+  assert.equal(w.api.of('editMessageReplyMarkup').length, 2);
+});
+
+test('a report\'s Button under a message only its presser sees is disabled by that message\'s own id', async () => {
+  const { encode, cardKeyboard } = require('../dist/updates/keyboard');
+  const w = world();
+  const card = cardKeyboard('j1', SERVER);
+
+  await pressedUnder(w, encode({ kind: 'report', id: 'j1', server: SERVER }), card, { message_id: 0, ephemeral_message_id: 12 });
+  await w.commands.settled();
+
+  assert.equal(w.api.of('editMessageReplyMarkup').length, 0);
+  const [making, given] = w.api.of('editEphemeralMessageReplyMarkup');
+  assert.equal(making.receiver_user_id, 7001);
+  assert.equal(making.ephemeral_message_id, 12);
+  assert.deepEqual(given.reply_markup, card);
+});
+
+test('a report whose Button Telegram would not disable is made all the same', async () => {
+  const { encode, cardKeyboard } = require('../dist/updates/keyboard');
+  const w = world({}, {
+    editMessageReplyMarkup: () => ({ ok: false, error_code: 400, description: "Bad Request: field \"disabled\" can't be used" }),
+  });
+
+  await pressedUnder(w, encode({ kind: 'report', id: 'j1', server: SERVER }), cardKeyboard('j1', SERVER));
+  await w.commands.settled();
+
+  assert.equal(w.api.of('sendDocument').length, 1);
+  // Nothing was disabled, so nothing is given back.
+  assert.equal(w.api.of('editMessageReplyMarkup').length, 1);
+});

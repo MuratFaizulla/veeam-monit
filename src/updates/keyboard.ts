@@ -1,4 +1,4 @@
-import { TelegramKeyboard } from '../telegram/types';
+import { TelegramButton, TelegramKeyboard } from '../telegram/types';
 
 /**
  * The buttons under an answer, and what a pressed one means.
@@ -100,6 +100,27 @@ const keyboard = (rows: Array<Array<[string, Action]>>): TelegramKeyboard | unde
     )
     .filter((row) => row.length > 0);
   return inline_keyboard.length > 0 ? { inline_keyboard } : undefined;
+};
+
+/** What a Button says while the report it asked for is made. */
+export const BUSY_TEXT = '⏳ Готовлю…';
+
+/**
+ * `markup` with the Button that sent `data` disabled and saying the report is
+ * being made, so a second press cannot ask for it again; undefined when no
+ * Button of it sent that. The others stay as they are.
+ */
+export const busy = (markup: TelegramKeyboard | undefined, data: string | undefined): TelegramKeyboard | undefined => {
+  if (!markup?.inline_keyboard || !data) return undefined;
+  let found = false;
+  const inline_keyboard = markup.inline_keyboard.map((row) =>
+    row.map((button): TelegramButton => {
+      if (!('callback_data' in button) || button.callback_data !== data) return button;
+      found = true;
+      return { text: BUSY_TEXT, disabled: {} };
+    }),
+  );
+  return found ? { inline_keyboard } : undefined;
 };
 
 /** The standing offer under a status or help answer. */

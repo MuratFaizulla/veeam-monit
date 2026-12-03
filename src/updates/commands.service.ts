@@ -6,10 +6,11 @@ import { MONITOR, Monitor, ServerStatus } from '../monitor/monitor';
 import { Answer, Progress } from '../estate/answer';
 import { EstateAnswers } from '../estate/estate-answers';
 import { Answers, Asked, commandNamed, commandPressed, Reply } from './commands';
-import { escapeHtml } from '../telegram/format';
-import { Action, cardKeyboard, clearKeyboard, decode, jobsKeyboard, mainKeyboard, pointsKeyboard } from './keyboard';
+import { escapeHtml, truncate } from '../telegram/format';
+import { Action, busy, cardKeyboard, clearKeyboard, decode, jobsKeyboard, mainKeyboard, pointsKeyboard } from './keyboard';
 import {
   EVERY_REPOSITORY,
+  isMenu,
   JOB_MARK,
   jobMenu,
   jobPage,
@@ -60,6 +61,12 @@ const CHECK_COOLDOWN_KEY = 'command:check';
  */
 const READ_COOLDOWN_MS = 5_000;
 const readKey = (what: string, chat?: TelegramChat): string => `command:read:${chat?.id ?? 'any'}:${what.trim().toLowerCase()}`;
+
+/**
+ * Telegram takes a reply only the presser of a Button sees within 15 seconds
+ * of the press; past this, the answer is said to everybody instead.
+ */
+const EPHEMERAL_WINDOW_MS = 14_000;
 
 /** What somebody setting the bot up types to learn the chat's id. */
 const SETUP_WORDS = ['/chatid', '/start', '/status'];
@@ -169,7 +176,7 @@ export class TelegramCommandsService implements Answers {
    * Says `reply` in General, and when it says more is coming, makes that and
    * says it too — not waited for, so the next Update is answered meanwhile.
    */
-  private async respond(asked: Asked, reply: Reply): Promise<void> {
+  private async respond(asked: Asked, reply: Reply, released?: () => Promise<void>): Promise<void> {
     const where = this.whereAnswered(asked);
     const said = await this.general.say(where, reply, asked.messageId);
     if (!reply.later) return;
@@ -189,6 +196,8 @@ export class TelegramCommandsService implements Answers {
         () => undefined,
         (error: Error) => this.logger.error(`Telegram reply failed: ${error.message}`),
       )
+      // The Button that asked for it is given back, sent or not.
+      .then(() => released?.())
       .finally(() => this.following.delete(following));
     this.following.add(following);
   }
@@ -241,8 +250,13 @@ export class TelegramCommandsService implements Answers {
    * The press is acknowledged first and unconditionally: Telegram shows the
    * sender a spinner until it is, and a read that takes two seconds would
    * otherwise look like a bot that ignored them.
+   *
+   * A report it asks for is made while its Button is disabled, so it is not
+   * asked for twice; any other answer is said to whoever pressed alone, where
+   * Telegram takes that, and to everybody where it does not.
    */
   private async pressed(query: TelegramCallbackQuery): Promise<void> {
+    const at = Date.now();
     await this.acknowledge(query.id);
     const message = query.message;
     if (!message || !this.isGeneral(message.chat, message)) return;
@@ -254,7 +268,64 @@ export class TelegramCommandsService implements Answers {
 
     const asked: Asked = { chat: message.chat, argument: '' };
     const answer = await this.act(action, asked);
-    if (answer) await this.respond(asked, answer);
+    if (!answer) return;
+    if (answer.later) return this.respond(asked, answer, await this.held(query, message));
+    if (await this.whispered(query, message, answer, at)) return;
+    await this.respond(asked, answer);
+  }
+
+  /**
+   * Disables the pressed Button while the report it asked for is made, and
+   * says how to give it back; undefined when Telegram did not take that.
+   *
+   * The whole keyboard is written back as it was: one Button cannot be edited
+   * alone. A message only its receiver sees is edited by its own id.
+   */
+  private async held(query: TelegramCallbackQuery, message: TelegramMessage): Promise<(() => Promise<void>) | undefined> {
+    const was = message.reply_markup;
+    const making = busy(was, query.data);
+    if (!was || !making) return undefined;
+    const chatId = String(message.chat.id);
+    const ephemeral = message.ephemeral_message_id;
+    const receiver = query.from?.id;
+    if (ephemeral && receiver === undefined) return undefined;
+    const put = async (markup: TelegramMarkup): Promise<boolean> => {
+      const edited = ephemeral
+        ? await this.transport.ask('editEphemeralMessageReplyMarkup', {
+            chat_id: chatId,
+            receiver_user_id: receiver,
+            ephemeral_message_id: ephemeral,
+            reply_markup: markup,
+          })
+        : await this.transport.ask('editMessageReplyMarkup', { chat_id: chatId, message_id: message.message_id, reply_markup: markup });
+      return edited.outcome === 'done';
+    };
+    if (!(await put(making))) return undefined;
+    return async () => {
+      if (!(await put(was))) this.logger.debug(`A disabled Button in chat ${chatId} was not given back`);
+    };
+  }
+
+  /**
+   * Says `reply` to whoever pressed alone (Bot API 10.2's ephemeral reply to
+   * a press), and whether Telegram took it. A file, a report said to be
+   * coming and the menu under the input field are said to everybody: the
+   * team reads a report, and a keyboard is the chat's.
+   */
+  private async whispered(query: TelegramCallbackQuery, message: TelegramMessage, reply: Reply, at: number): Promise<boolean> {
+    if (!this.config.ephemeralAnswers || reply.document || reply.later || isMenu(reply.markup)) return false;
+    if (Date.now() - at > EPHEMERAL_WINDOW_MS) return false;
+    const sent = await this.transport.ask('sendMessage', {
+      chat_id: String(message.chat.id),
+      text: truncate(reply.lines.join('\n')),
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: reply.markup,
+      ephemeral_message_parameters: { callback_query_id: query.id },
+    });
+    if (sent.outcome === 'done') return true;
+    this.logger.debug(`An answer for one was said to everybody: ${sent.error.message}`);
+    return false;
   }
 
   /**
