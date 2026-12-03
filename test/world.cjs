@@ -35,6 +35,7 @@ const { RepositoryReports } = require('../dist/estate/repository-reports');
 const { JobReports } = require('../dist/estate/job-reports');
 const { PointsReports } = require('../dist/estate/points-reports');
 const { CalendarReports } = require('../dist/estate/calendar-reports');
+const { MachinesReports } = require('../dist/estate/machines-reports');
 const { EstateAnswers } = require('../dist/estate/estate-answers');
 const { ServerEstates } = require('../dist/estate/server-estates');
 
@@ -351,7 +352,15 @@ function clockAt(iso) {
  * tells it what repositories its cycles saw.
  */
 function answersOf(w, servers, printer = printerOf(), reports = new RepositoryReports(w.config, estatesOf(servers), printer)) {
-  return new EstateAnswers(estatesOf(servers), w.store, reports, new JobReports(w.config, printer), new PointsReports(w.config, printer), new CalendarReports(w.config, printer));
+  return new EstateAnswers(
+    estatesOf(servers),
+    w.store,
+    reports,
+    new JobReports(w.config, printer),
+    new PointsReports(w.config, printer),
+    new CalendarReports(w.config, printer),
+    new MachinesReports(w.config, estatesOf(servers), printer),
+  );
 }
 
 /**
