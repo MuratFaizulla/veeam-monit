@@ -188,8 +188,12 @@ export interface MachinesReport {
   disabled: Array<{ server: string; job: string; machines: string[]; note?: string }>;
   vcenters: Array<{ name: string; machines: number; size: number; jobs: number }>;
   repositories: Array<{ name: string; machines: number; jobs: number }>;
-  /** Machines in two enabled jobs that both make restore points of it. */
-  twice: Array<{ vm: string; vcenter: string; jobs: string[] }>;
+  /**
+   * Machines two enabled backup jobs keep. `manual` when one of them runs only
+   * by hand: a second backup then only when somebody starts it — shown, and not
+   * called a problem.
+   */
+  twice: Array<{ vm: string; vcenter: string; jobs: string[]; manual: boolean }>;
   chains: OldChain[];
   /** What the old chains leave out, and why. */
   hidden: { growing: number; carriedOn: string[] };
@@ -544,16 +548,24 @@ export const machinesReportOf = (reading: MachinesReading): MachinesReport => {
     .map(([name, of]) => ({ name, machines: of.length, jobs: new Set(of.map((row) => `${row.server}|${row.job}`)).size }))
     .sort((a, b) => b.machines - a.machines);
 
-  // The same machine kept by two scheduled jobs that make points of it — on one server, or across them.
+  // The same machine kept by two backup jobs — on one server, or across them. A replica or a
+  // copy beside a backup is by design; a job run by hand is shown, marked, and not a problem.
   const kept = new Map<string, MachineRow[]>();
   for (const row of rows) {
-    if (row.manual || !primary(row.kind)) continue;
+    if (!primary(row.kind)) continue;
     const key = `${row.vcenter.toLowerCase()}|${row.vm.toLowerCase()}`;
     kept.set(key, [...(kept.get(key) ?? []), row]);
   }
   const twice = [...kept.values()]
-    .filter((of) => new Set(of.map((row) => `${row.server}|${row.job}`)).size > 1)
-    .map((of) => ({ vm: of[0].vm, vcenter: of[0].vcenter, jobs: of.map((row) => (every ? `${row.server}: ${row.job}` : row.job)) }));
+    .filter((of) => new Set(of.map((row) => `${row.server}|${row.job}`)).size > 1 && of.some((row) => !row.manual))
+    .map((of) => ({
+      vm: of[0].vm,
+      vcenter: of[0].vcenter,
+      // The scheduled jobs first: they are the ones that back it up every night.
+      jobs: [...of].sort((a, b) => Number(a.manual) - Number(b.manual)).map((row) => `${every ? `${row.server}: ` : ''}${row.job}${row.manual ? ' (вручную)' : ''}`),
+      manual: of.filter((row) => !row.manual).length < 2,
+    }))
+    .sort((a, b) => Number(a.manual) - Number(b.manual) || a.vm.localeCompare(b.vm));
 
   const { chains, hidden } = chainsOf(reading);
   const report: MachinesReport = {
@@ -618,12 +630,13 @@ const findingsOf = (report: MachinesReport): MachinesFinding[] => {
       found.push({ status: 'warn', title: `${prefix(first)}${first.job}: ${n} ВМ — ${what}`, text: `${names(late)}.${late[0].reason ? ` ${late[0].reason}` : ''}` });
     }
   }
-  if (report.twice.length) {
-    const [one] = report.twice;
+  const scheduledTwice = report.twice.filter((one) => !one.manual);
+  if (scheduledTwice.length) {
+    const [one] = scheduledTwice;
     found.push({
       status: 'warn',
-      title: `${report.twice.length} ${plural(report.twice.length, 'ВМ стоит', 'ВМ стоят', 'ВМ стоят')} в двух заданиях`,
-      text: `${one.vm}: ${one.jobs.join(' и ')}${report.twice.length > 1 ? ` и ещё ${report.twice.length - 1}` : ''}. Убрать из одного, если это не задумано.`,
+      title: `${scheduledTwice.length} ${plural(scheduledTwice.length, 'ВМ стоит', 'ВМ стоят', 'ВМ стоят')} в двух заданиях по расписанию`,
+      text: `${one.vm}: ${one.jobs.join(' и ')}${scheduledTwice.length > 1 ? ` и ещё ${scheduledTwice.length - 1}` : ''}. Убрать из одного, если это не задумано.`,
     });
   }
   const old = report.chains.filter((chain) => chain.kind !== 'removed');

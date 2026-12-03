@@ -164,10 +164,11 @@ const remarks = (report: MachinesReport, when: Clock): string => {
       .join('')}</table>`);
   }
   if (report.twice.length) {
-    parts.push(`<h2 class="g-h2${parts.length ? '' : ' first'}">ВМ в двух заданиях <small>— ${report.twice.length}</small></h2>
+    const byHand = report.twice.filter((one) => one.manual).length;
+    parts.push(`<h2 class="g-h2${parts.length ? '' : ' first'}">ВМ в двух заданиях <small>— ${report.twice.length}${byHand ? `, из них ${byHand} — второе задание ручное` : ''}</small></h2>
 <table class="g-table sm"><tr><th style="width:60mm">ВМ</th><th style="width:60mm">vCenter</th><th>Задания</th></tr>${report.twice
       .map((one) => `<tr><td>${wb(one.vm)}</td><td>${esc(one.vcenter || '—')}</td><td>${one.jobs.map(wb).join(', ')}</td></tr>`)
-      .join('')}</table>`);
+      .join('')}</table>${byHand ? '<p class="muted fine">«(вручную)» — задание без расписания: второй бэкап ВМ делается, только когда его запускают руками.</p>' : ''}`);
   }
   if (report.disabled.length) {
     const machines = report.disabled.reduce((sum, job) => sum + job.machines.length, 0);
@@ -263,7 +264,7 @@ const STYLE = `
 .g-note { margin-top: 3.4mm; padding: 2.2mm 4mm; }
 .g-h2 { margin: 4mm 0 1.8mm; font-size: 13pt; }
 .pg { break-before: page; } .g-h2.first { margin-top: 0; }
-.muted { color: ${GUIDE.muted}; } .n { text-align: right; white-space: nowrap; }
+.muted { color: ${GUIDE.muted}; } .fine { font-size: 7.4pt; margin: 1mm 0 0; } .n { text-align: right; white-space: nowrap; }
 b.ok { color: #00873c; } b.warn { color: #c4600a; } b.crit { color: ${GUIDE.failed}; }
 .cv-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 0.25mm solid ${GUIDE.rule}; margin-top: 3.4mm; }
 .cv-tiles.four { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 0; }
