@@ -96,7 +96,9 @@ The summary, every alert and the job card are sent as rich messages (Bot API 10.
 - **sections** under headings — «Коротко» (in short) and the others — with ruled tables;
 - **a footer**: «Veeam Backup & Replication», what the message is, and when, in the reader's own zone.
 
-The colour is in the title because the title is what a notification shows. A rich message has no colours of its own, so the PDF's coloured verdict is the bar and the 🔴🟡🟢 the plain messages already use.
+The colour is in the title because the title is what a notification shows. A rich message's text has no colours of its own — Telegram writes it in the app's — so the colours are in **a picture** under the title: the message's opening drawn as the PDF's first page is, by the Chromium that prints the reports. Veeam's green band with its logo in white; what the message is, in small capitals; the title in the Guide's green under a thin rule; the verdict in a word beside its mark — red for a failure, orange for a warning, green when all is well, blue while a job runs; the verdict in a sentence beside a bar of the same colour; «Коротко» as up to five tiles under a grey head; and the foot line «Veeam Backup & Replication | what it is | when». The text under the picture says the rest: the tables, the folds, the footer, and whatever the picture has no room for — a sixth figure, a verdict longer than three lines.
+
+Drawing a picture takes the server a second or two. One that is not drawn in 15 seconds — the browser busy with a long PDF — or not drawn at all, or not taken by Telegram, leaves the message as it was without one: the opening in text, as above. `TELEGRAM_RICH_PICTURES=false` sends no pictures.
 
 **The summary**, `/digest`, «📊 Сводка» and the daily one: the verdict, the figures in a table, and the jobs that are not well in a second table, each with the day it last ran. The jobs Veeam has no next run for are in a block folded under «Следующего запуска нет — N» (no next run), opened with a tap. At most 200 jobs are listed, and the rest are counted.
 

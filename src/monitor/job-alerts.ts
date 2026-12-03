@@ -165,6 +165,7 @@ export class JobAlerts {
       // happens next set off as the verdict, the machines as a table.
       ...(details ? { richMeta: [escapeHtml(details)] } : {}),
       ...(next ? { richVerdict: next } : {}),
+      ...(!recovery && objects.length > 0 ? { richFacts: machineFigures(objects) } : {}),
       richBody: recovery ? '' : machinesRich(objects, attempt?.message),
       // One message per job per transition; the cooldown only guards against a
       // job flapping between two results within the window.
@@ -313,6 +314,17 @@ export const machineLines = (objects: FailedObject[], message?: string): string[
   const fine = objects.length - failed.length - warned.length;
   if (fine > 0) lines.push(`✅ ${fine} other ${fine === 1 ? 'machine' : 'machines'} — no errors`);
   return lines;
+};
+
+/** How the run's machines ended, as the rich alert's «Коротко» counts them. */
+export const machineFigures = (objects: FailedObject[]): Array<readonly [string, number]> => {
+  const failed = objects.filter((object) => object.result === 'failed').length;
+  const warned = objects.filter((object) => object.result === 'warning').length;
+  return [
+    ['Failed', failed],
+    ['Warnings', warned],
+    ['No errors', objects.length - failed - warned],
+  ];
 };
 
 /** Machines a rich alert lists before it counts the rest: a table holds more than a plain message's lines. */

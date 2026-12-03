@@ -159,6 +159,8 @@ export interface NotificationEvent {
   richMeta?: string[];
   /** The verdict in a sentence, as HTML, set off under the title of the rich message as the reports set theirs. */
   richVerdict?: string;
+  /** Figures of the rich message's «Коротко», after `fields`: the label plain, the value HTML. Its picture draws them as tiles. */
+  richFacts?: Array<readonly [string, string | number | undefined]>;
   /**
    * Identity of the condition being reported. Two events with the same key
    * inside `cooldownMs` produce one message, which is what keeps a permanently

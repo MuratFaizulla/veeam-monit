@@ -1,5 +1,5 @@
 import { escapeHtml } from '../telegram/format';
-import { facts, fold, footer, grid, head, paragraph, richDocument, section, verdict } from '../telegram/rich';
+import { facts, fold, grid, paragraph, richDocument, RichMessage, richMessage, section, Tone } from '../telegram/rich';
 import { dayOf, duration, Clock, everyLabel, momentOf, plural, stampOf } from '../telegram/time';
 import { chainWords, jobTypeWord, rateWords, resultWord, sizeWords } from '../telegram/words';
 import { Job } from '../veeam/estate';
@@ -461,26 +461,24 @@ const resultTitle = (result: string): string => {
  * result, what it is, the verdict set off — running now, or why the last run
  * went wrong — then «Коротко», what did not go through, how fast the last run
  * went, the last runs, the restore points, and folded away the settings and
- * the machines. It says what `renderJobCard` says, laid out.
+ * the machines. It says what `renderJobCard` says, laid out, and its
+ * opening is drawn as the reports' first page.
  */
-export const renderRichJobCard = (card: JobCard, clock: Clock): string => {
+export const renderRichJobCard = (card: JobCard, clock: Clock): RichMessage => {
   const newest = card.sessions[0];
   const inFlight = Boolean(newest && !newest.endedAt);
   const icon = inFlight ? '▶️' : iconOf(card.lastResult);
   const bad = card.lastResult === 'failed' || card.lastResult === 'warning';
 
   const meta = [
-    inFlight ? '<b>Выполняется</b>' : `<b>${escapeHtml(resultTitle(card.lastResult))}</b>`,
     escapeHtml(jobTypeWord(card.type) ?? ''),
     card.objects === undefined ? undefined : `${card.objects} ${plural(card.objects, 'объект', 'объекта', 'объектов')}`,
     card.disabled ? '⚠️ выключено в Veeam' : undefined,
   ];
 
   const running = inFlight
-    ? verdict(
-        `▶️ <b>Выполняется сейчас</b>${newest.percent === undefined ? '' : ` — ${newest.percent}%`}` +
-          (agoOf(newest.startedAt, clock.now) ? ` · начато ${agoOf(newest.startedAt, clock.now)}` : ''),
-      )
+    ? `▶️ <b>Выполняется сейчас</b>${newest.percent === undefined ? '' : ` — ${newest.percent}%`}` +
+      (agoOf(newest.startedAt, clock.now) ? ` · начато ${agoOf(newest.startedAt, clock.now)}` : '')
     : undefined;
 
   // Why the last run went wrong: Veeam's own reason where no machine is named,
@@ -501,17 +499,10 @@ export const renderRichJobCard = (card: JobCard, clock: Clock): string => {
   const streak = card.failures && card.failures > 1 ? ` · неудачных подряд: ${card.failures}` : '';
   const wrong =
     bad && !(inFlight && card.lastResult === 'none')
-      ? verdict(`${iconOf(card.lastResult)} <b>${escapeHtml(resultTitle(card.lastResult))}:</b> ${why || 'Veeam не сказал почему'}${streak}`)
+      ? `${iconOf(card.lastResult)} <b>${escapeHtml(resultTitle(card.lastResult))}:</b> ${why || 'Veeam не сказал почему'}${streak}`
       : undefined;
 
   const depth = card.depth;
-  // The result is said above, in the line under the title and set off; the figures are what follows it.
-  const short = facts([
-    ['Запуск', whenOf(card.lastRun, clock)],
-    ['Длительность', newest && !inFlight ? spanOf(newest) : undefined],
-    ['Следующий запуск', card.nextRun ? dayOf(card.nextRun, clock) : undefined],
-    ['Точки', depth ? `${depth.runs} ${plural(depth.runs, 'запуск', 'запуска', 'запусков')} · новейшая ${momentOf(depth.newest, clock)}` : undefined],
-  ]);
 
   const failed =
     card.failedObjects.length > 0
@@ -626,21 +617,33 @@ export const renderRichJobCard = (card: JobCard, clock: Clock): string => {
         )
       : undefined;
 
-  return richDocument([
-    head(icon, card.name, meta),
-    running,
-    wrong,
-    section('Коротко'),
-    short,
-    failed,
-    fast,
-    history,
-    points,
-    settings,
-    machines,
-    footer('карточка задания', clock),
-  ]);
+  return richMessage(
+    {
+      icon,
+      title: card.name,
+      tone: inFlight ? 'run' : toneOf(card.lastResult),
+      status: inFlight ? 'Выполняется' : resultTitle(card.lastResult),
+      meta,
+      verdicts: [running, wrong],
+      // The result is said above, in the line under the title and set off; the figures are what follows it.
+      facts: [
+        ['Запуск', whenOf(card.lastRun, clock)],
+        ['Длительность', newest && !inFlight ? spanOf(newest) : undefined],
+        ['Следующий запуск', card.nextRun ? dayOf(card.nextRun, clock) : undefined],
+        ['Точки', depth ? `${depth.runs} ${plural(depth.runs, 'запуск', 'запуска', 'запусков')} · новейшая ${momentOf(depth.newest, clock)}` : undefined],
+      ],
+      factsTitle: 'Коротко',
+      what: 'карточка задания',
+      language: 'ru',
+    },
+    [failed, fast, history, points, settings, machines],
+    clock,
+  );
 };
+
+/** How a result colours the card's picture. */
+const toneOf = (result: string): Tone =>
+  result === 'failed' ? 'crit' : result === 'warning' ? 'warn' : result === 'success' ? 'ok' : 'info';
 
 /* ------------------------------------------------------------------ *
  * How fast the last run went

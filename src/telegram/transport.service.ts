@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
 import { rememberingLookup } from './remembered-lookup';
 import { AppConfig } from '../config/configuration';
+import { Banner, PICTURE_ID, RichMessage } from './rich';
 import { TelegramDestination, TelegramMarkup } from './types';
 
 export interface TelegramApiResponse<T> {
@@ -71,6 +72,20 @@ export interface TelegramFile {
   content: Buffer;
 }
 
+/**
+ * Draws a rich message's opening as a PNG, in the look of the PDF reports.
+ * The estate's Chromium is the one painter; it is handed in once the estate
+ * is up (`paintWith`), and a transport without one sends no pictures.
+ */
+export type Painter = (banner: Banner) => Promise<Buffer>;
+
+/**
+ * Longest a message waits for its picture before it goes without one. The
+ * browser draws one in a second or two, but it prints the PDFs too, one page
+ * at a time, and a message does not wait behind a thirty-page report.
+ */
+const PAINT_WAIT_MS = 15_000;
+
 interface QueuedMessage {
   destination: TelegramDestination;
   /** The message, or the caption of `document`. */
@@ -81,8 +96,8 @@ interface QueuedMessage {
   markup?: TelegramMarkup;
   /** The message this one answers, shown as a reply. */
   replyTo?: number;
-  /** The same message as a rich message's HTML, sent in its place where Telegram takes it. */
-  rich?: string;
+  /** The same message as a rich message, sent in its place where Telegram takes it. */
+  rich?: RichMessage;
   attempts: number;
   resolve: (value: number) => void;
   reject: (error: Error) => void;
@@ -121,6 +136,12 @@ export class TelegramTransportService implements OnModuleDestroy {
   private readonly held = new Map<string, number>();
   private stopping = false;
   private dropped = 0;
+  /** Who draws a rich message's opening; nobody until the estate is up. */
+  private painter: Painter | undefined;
+  /** Each message's picture, drawn once however many times the message is tried. */
+  private readonly pictures = new WeakMap<Banner, Promise<Buffer | undefined>>();
+  /** The last reason a picture was not drawn, so that the same one is logged once. */
+  private paintError: string | undefined;
 
   constructor(config: ConfigService, transport?: TelegramTransportFn) {
     this.config = config.getOrThrow<AppConfig['telegram']>('telegram');
@@ -229,7 +250,7 @@ export class TelegramTransportService implements OnModuleDestroy {
     text: string,
     markup?: TelegramMarkup,
     replyTo?: number,
-    rich?: string,
+    rich?: RichMessage,
   ): Promise<number> {
     return this.enqueue(destination, text, undefined, markup, replyTo, rich);
   }
@@ -242,9 +263,14 @@ export class TelegramTransportService implements OnModuleDestroy {
   sendNow<T = { message_id: number }>(
     params: Record<string, unknown>,
     text: string,
-    rich?: string,
+    rich?: RichMessage,
   ): Promise<TelegramCall<T>> {
     return this.said<T>(params, text, rich);
+  }
+
+  /** Who draws the pictures from now on. */
+  paintWith(painter: Painter): void {
+    this.painter = painter;
   }
 
   /**
@@ -254,16 +280,65 @@ export class TelegramTransportService implements OnModuleDestroy {
    * Only a refusal falls back: a call that went unanswered is the caller's to
    * try again, and trying it as text at once would say it twice.
    */
-  private async said<T>(params: Record<string, unknown>, text: string, rich?: string): Promise<TelegramCall<T>> {
+  private async said<T>(params: Record<string, unknown>, text: string, rich?: RichMessage): Promise<TelegramCall<T>> {
     if (rich !== undefined && this.config.richMessages) {
+      const picture = rich.pictured ? await this.pictureOf(rich.pictured.banner) : undefined;
+      if (rich.pictured && picture) {
+        // The picture goes up with the message, under its own name, and the HTML places it by that name.
+        const sent = await this.ask<T>('sendRichMessage', {
+          ...params,
+          rich_message: {
+            html: rich.pictured.html,
+            media: [{ id: PICTURE_ID, media: { type: 'photo', media: `attach://${PICTURE_ID}` } }],
+            skip_entity_detection: true,
+          },
+          [PICTURE_ID]: { filename: `${PICTURE_ID}.png`, content: picture } satisfies TelegramFile,
+        });
+        if (sent.outcome !== 'refused') return sent;
+        this.logger.warn(`A rich message with its picture was refused and said without it: ${sent.error.message}`);
+      }
       const sent = await this.ask<T>('sendRichMessage', {
         ...params,
-        rich_message: { html: rich, skip_entity_detection: true },
+        rich_message: { html: rich.html, skip_entity_detection: true },
       });
       if (sent.outcome !== 'refused') return sent;
       this.logger.warn(`A rich message was refused and said as text instead: ${sent.error.message}`);
     }
     return this.ask<T>('sendMessage', { ...params, text, parse_mode: 'HTML', disable_web_page_preview: true });
+  }
+
+  /**
+   * The picture of `banner`, or nothing: no painter, pictures off, the
+   * painter failed or took longer than a message waits. Drawn once for a
+   * message however many times it is tried.
+   */
+  private pictureOf(banner: Banner): Promise<Buffer | undefined> {
+    if (!this.painter || !this.config.richPictures) return Promise.resolve(undefined);
+    const known = this.pictures.get(banner);
+    if (known) return known;
+    const painter = this.painter;
+    const picture = new Promise<Buffer | undefined>((resolve) => {
+      const timer = setTimeout(() => {
+        this.logger.warn(`A picture took longer than ${PAINT_WAIT_MS / 1000}s and the message went without it`);
+        resolve(undefined);
+      }, PAINT_WAIT_MS);
+      timer.unref?.();
+      painter(banner).then(
+        (png) => {
+          clearTimeout(timer);
+          resolve(png);
+        },
+        (error: Error) => {
+          clearTimeout(timer);
+          // Said once while it keeps failing the same way: a missing browser would say it on every message.
+          if (error.message !== this.paintError) this.logger.warn(`A picture was not drawn, the message goes without it: ${error.message}`);
+          this.paintError = error.message;
+          resolve(undefined);
+        },
+      );
+    });
+    this.pictures.set(banner, picture);
+    return picture;
   }
 
   /**
@@ -286,7 +361,7 @@ export class TelegramTransportService implements OnModuleDestroy {
     document: TelegramFile | undefined,
     markup: TelegramMarkup | undefined,
     replyTo: number | undefined,
-    rich?: string,
+    rich?: RichMessage,
   ): Promise<number> {
     return new Promise<number>((resolve, reject) => {
       if (!this.enabled) {
