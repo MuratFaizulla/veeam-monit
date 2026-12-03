@@ -58,13 +58,6 @@ export interface Asked {
   argument: string;
   /** The message that asked, when it was typed rather than pressed. */
   messageId?: number;
-  /** The person who asked, where Telegram names one: a report is said to them alone. */
-  who?: number;
-  /**
-   * The press that asked, and when: Telegram puts a reply for one within 15
-   * seconds of it on the very app that pressed.
-   */
-  press?: { id: string; at: number };
 }
 
 /** The Answers a command can give. `TelegramCommandsService` gives them. */

@@ -23,8 +23,6 @@ export interface TelegramMessage {
   message_id: number;
   text?: string;
   chat: TelegramChat;
-  /** Who sent it; an anonymous admin is Telegram's own bot here. */
-  from?: { id: number; is_bot?: boolean; first_name?: string; username?: string };
   /** Present on messages posted inside a forum topic. */
   message_thread_id?: number;
   is_topic_message?: boolean;

@@ -331,7 +331,6 @@ test('with nothing set, every setting has the default it has always had', () => 
       digestHour: -1,
       ephemeralAnswers: true,
       richMessages: true,
-      ephemeralReports: true,
       live: true,
       liveOrphans: false,
       liveTopics: {

@@ -855,8 +855,7 @@ test('what /clear took away is said to everybody, with the menu it puts back', a
 
 test('a report\'s Button is disabled while it is made, and given back once it is sent', async () => {
   const { encode, cardKeyboard, BUSY_TEXT } = require('../dist/updates/keyboard');
-  // Said to everybody here, so that the order of the calls is the public one; said to one, below.
-  const w = world({ TELEGRAM_EPHEMERAL_REPORTS: 'false' });
+  const w = world();
   const card = cardKeyboard('j1', SERVER);
   const report = encode({ kind: 'report', id: 'j1', server: SERVER });
 
@@ -874,120 +873,8 @@ test('a report\'s Button is disabled while it is made, and given back once it is
   // Disabled before the file, given back after it.
   const order = w.api.calls.map((call) => call.method).filter((method) => ['editMessageReplyMarkup', 'sendDocument'].includes(method));
   assert.deepEqual(order, ['editMessageReplyMarkup', 'sendDocument', 'editMessageReplyMarkup']);
-  // TELEGRAM_EPHEMERAL_REPORTS=false: the report is the team's, said to everybody.
+  // The report is the team's: said to everybody.
   assert.equal(w.api.sent()[0].ephemeral_message_parameters, undefined);
-  assert.equal(w.api.of('sendDocument')[0].ephemeral_message_parameters, undefined);
-});
-
-/* ------------------------------------------------------------------ *
- * A report goes to whoever asked for it alone
- * ------------------------------------------------------------------ */
-
-/** Somebody typed `text` in General, or pressed the key of the menu that says it. */
-const typedBy = (w, text, from = { id: 7002, first_name: 'Оператор' }) => w.updates.handleUpdate({
-  update_id: Math.floor(Math.random() * 1e6),
-  message: { message_id: 52, message_thread_id: 1, is_topic_message: true, text, chat: FORUM, from },
-});
-
-/** Answers Telegram gives a message for one: its ephemeral id, its message id 0. */
-const forOne = () => {
-  let ephemeral = 900;
-  const answer = (payload) =>
-    payload.ephemeral_message_parameters ? { ok: true, result: { message_id: 0, ephemeral_message_id: (ephemeral += 1) } } : undefined;
-  return { sendMessage: answer, sendDocument: answer };
-};
-
-test('a report asked for by a Button goes to whoever pressed it alone: the message saying it is coming, then the file', async () => {
-  const { encode, cardKeyboard } = require('../dist/updates/keyboard');
-  const w = world({}, forOne());
-
-  await pressedUnder(w, encode({ kind: 'report', id: 'j1', server: SERVER }), cardKeyboard('j1', SERVER));
-  await w.commands.settled();
-
-  const [coming] = w.api.sent();
-  assert.match(coming.text, /отчёт задания j1/);
-  // Within seconds of the press: on the very app that pressed.
-  assert.deepEqual(coming.ephemeral_message_parameters, { callback_query_id: 'cb-one' });
-  const [file] = w.api.of('sendDocument');
-  assert.equal(file.document.filename, 'job.pdf');
-  // Made later than Telegram takes a reply to a press: to the member, which the bot as an administrator may send.
-  assert.deepEqual(file.ephemeral_message_parameters, { receiver_user_id: 7001 });
-  assert.equal(String(file.chat_id), String(CHAT));
-  // Nobody else got anything, and nothing is written down for /clear.
-  assert.ok(w.api.calls.filter((call) => /^send(Message|Document)$/.test(call.method)).every((call) => call.payload.ephemeral_message_parameters));
-});
-
-test('a report asked for by a key of the menu goes to whoever pressed it, its steps edited where only they see them', async () => {
-  const w = world({}, forOne());
-
-  await typedBy(w, '/vms все');
-  await w.commands.settled();
-
-  const [coming] = w.api.sent();
-  assert.match(coming.text, /^⏳ <b>Готовлю ВМ все<\/b>/);
-  assert.deepEqual(coming.ephemeral_message_parameters, { receiver_user_id: 7002 });
-  // The steps, and how it ended, in that message, by its ephemeral id.
-  assert.equal(w.api.of('editMessageText').length, 0);
-  const edits = w.api.of('editEphemeralMessageText');
-  assert.ok(edits.length > 0);
-  assert.ok(edits.every((edit) => edit.ephemeral_message_id === 901 && edit.receiver_user_id === 7002 && String(edit.chat_id) === String(CHAT)));
-  assert.match(edits.at(-1).text, /^✅ <b>Готово: ВМ все<\/b>/);
-  // Both files, to the same person.
-  const files = w.api.of('sendDocument');
-  assert.deepEqual(files.map((file) => file.document.filename), ['vms.pdf', 'vms.xlsx']);
-  assert.ok(files.every((file) => file.ephemeral_message_parameters.receiver_user_id === 7002));
-});
-
-test('where Telegram takes no report for one, it goes to everybody, as before', async () => {
-  const refuse = (payload) =>
-    payload.ephemeral_message_parameters ? { ok: false, error_code: 400, description: 'Bad Request: not enough rights' } : undefined;
-  const w = world({}, { sendMessage: refuse, sendDocument: refuse });
-
-  await typedBy(w, '/vms все');
-  await w.commands.settled();
-
-  const shared = w.api.calls.filter((call) => /^send(Message|Document)$/.test(call.method) && !call.payload.ephemeral_message_parameters);
-  assert.deepEqual(shared.map((call) => call.method), ['sendMessage', 'sendDocument', 'sendDocument']);
-  assert.match(w.api.of('editMessageText').at(-1).text, /^✅ <b>Готово: ВМ все<\/b>/);
-});
-
-test('a key of the menu Telegram puts under no message for one: the file goes to its asker without it', async () => {
-  let ephemeral = 900;
-  const w = world({}, {
-    sendDocument: (payload) => {
-      if (!payload.ephemeral_message_parameters) return undefined;
-      if (payload.reply_markup?.keyboard) return { ok: false, error_code: 400, description: 'Bad Request: reply keyboard not allowed' };
-      return { ok: true, result: { message_id: 0, ephemeral_message_id: (ephemeral += 1) } };
-    },
-    sendMessage: (payload) => (payload.ephemeral_message_parameters ? { ok: true, result: { message_id: 0, ephemeral_message_id: (ephemeral += 1) } } : undefined),
-  });
-
-  await typedBy(w, '💻 Все серверы');
-  await w.commands.settled();
-
-  const files = w.api.of('sendDocument');
-  const taken = files.filter((file) => !file.reply_markup?.keyboard);
-  assert.ok(taken.every((file) => file.ephemeral_message_parameters), 'still for one');
-  assert.deepEqual(taken.map((file) => file.document.filename), ['vms.pdf', 'vms.xlsx']);
-});
-
-test('an anonymous admin, whom Telegram names as its own bot, gets the report said to everybody', async () => {
-  const w = world({}, forOne());
-
-  await typedBy(w, '/vms все', { id: 1087968824, is_bot: true, first_name: 'Group' });
-  await w.commands.settled();
-
-  assert.ok(w.api.calls.every((call) => !call.payload.ephemeral_message_parameters));
-  assert.equal(w.api.of('sendDocument').length, 2);
-});
-
-test('TELEGRAM_EPHEMERAL_REPORTS=false says every report to everybody', async () => {
-  const w = world({ TELEGRAM_EPHEMERAL_REPORTS: 'false' }, forOne());
-
-  await typedBy(w, '/vms все');
-  await w.commands.settled();
-
-  assert.ok(w.api.calls.every((call) => !call.payload.ephemeral_message_parameters));
 });
 
 test('a report asked again within seconds is said to have been asked, to its presser alone', async () => {
