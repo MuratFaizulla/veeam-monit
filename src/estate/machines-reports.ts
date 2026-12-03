@@ -48,20 +48,23 @@ type Depth = 'machines' | 'chains';
  */
 export const readMachinesServer = async (
   server: string,
-  reader: Pick<VeeamEstateReader, 'jobStates' | 'jobConfigurations' | 'jobConfiguration' | 'repositoryStates' | 'backups' | 'restorePoints' | 'sessionsCreatedAfter' | 'machineResults'>,
+  reader: Pick<VeeamEstateReader, 'jobStates' | 'jobConfigurations' | 'jobConfiguration' | 'repositoryStates' | 'backups' | 'restorePoints' | 'sessionsCreatedAfter' | 'machineResults'> &
+    Partial<Pick<VeeamEstateReader, 'inventoryNames'>>,
   depth: Depth,
   at: number,
   timezone: string,
 ): Promise<MachinesServer> => {
   const reading: MachinesServer = { server, jobs: [], repositories: [], backups: [] };
   const failed: string[] = [];
-  const [states, repositories, backups, points, configurations, sessions] = await Promise.allSettled([
+  const [states, repositories, backups, points, configurations, sessions, inventory] = await Promise.allSettled([
     reader.jobStates(),
     reader.repositoryStates(),
     reader.backups(),
     reader.restorePoints(),
     depth === 'machines' ? reader.jobConfigurations() : Promise.resolve([] as VeeamJob[]),
     depth === 'machines' ? reader.sessionsCreatedAfter(new Date(at - RUNS_DAYS * DAY)) : Promise.resolve([] as VeeamSession[]),
+    // Every repository by name, the ones the states leave out too: a job card names them from here.
+    depth === 'machines' && reader.inventoryNames ? reader.inventoryNames() : Promise.resolve(undefined),
   ]);
   const said = (what: string, result: PromiseSettledResult<unknown>) => {
     if (result.status === 'rejected') failed.push(`${what}: ${(result.reason as Error).message}`);
@@ -76,6 +79,9 @@ export const readMachinesServer = async (
   reading.repositories = (valueOf(repositories) ?? []).flatMap((repository) =>
     repository.id ? [{ id: repository.id, name: repository.name ?? repository.id, key: folderKeyOf(repository) ?? `${server}:${repository.id}` }] : [],
   );
+  for (const [id, name] of valueOf(inventory)?.repositories ?? []) {
+    if (!reading.repositories.some((repository) => repository.id === id)) reading.repositories.push({ id, name, key: `${server}:${id}` });
+  }
 
   const byBackup = new Map<string, MachinesBackup['points']>();
   for (const point of valueOf(points) ?? []) {

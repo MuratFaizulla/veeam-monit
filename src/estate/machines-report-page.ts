@@ -1,6 +1,6 @@
 import { escapeHtml as esc } from '../telegram/format';
 import { GUIDE, guideBand, guideFoot, guideStyle } from './guide-look';
-import { ChainKind, MachineRow, MachinesReport, MachineState, OldChain, plural, sizeWords } from './machines-report';
+import { ChainKind, MachineRow, MachinesReport, MachineState, OldChain, plural, REPLICA_TARGET, sizeWords, UNLISTED } from './machines-report';
 import { envelope, ReportDocument, stampOf, STATUS_WORD } from './report-envelope';
 
 /**
@@ -72,6 +72,7 @@ const cover = (report: MachinesReport, heading: string, stamp: string, foot: str
   const elsewhere = rows.filter((row) => !row.manual && row.state === 'neutral').length;
   const size = rows.reduce((sum, row) => sum + (row.size ?? 0), 0);
   const vcenters = report.vcenters.filter((vcenter) => vcenter.name).length;
+  const repositories = report.repositories.filter((repository) => ![REPLICA_TARGET, UNLISTED, '—'].includes(repository.name)).length;
   const tile = (key: string, value: string, detail: string, tone = '') =>
     `<div class="cv-tile ${tone}"><div class="cv-tk">${key}</div><div class="cv-tv">${value}</div><div class="cv-td">${detail}</div></div>`;
   const servers = report.every
@@ -89,13 +90,13 @@ ${guideBand('ВМ под бэкапом')}
 <div class="g-kicker">ВМ под бэкапом</div>
 <h1 class="g-title">${esc(heading)}</h1>
 <hr class="g-rule">
-<div class="g-meta"><span>${report.jobs} ${plural(report.jobs, 'включённое задание', 'включённых задания', 'включённых заданий')}</span><span>${rows.length} ВМ</span><span>${vcenters} vCenter</span><span>${report.repositories.length} ${plural(report.repositories.length, 'репозиторий', 'репозитория', 'репозиториев')}</span><span>${stamp}</span></div>
+<div class="g-meta"><span>${report.jobs} ${plural(report.jobs, 'включённое задание', 'включённых задания', 'включённых заданий')}</span><span>${rows.length} ВМ</span><span>${vcenters} vCenter</span><span>${repositories} ${plural(repositories, 'репозиторий', 'репозитория', 'репозиториев')}</span><span>${stamp}</span></div>
 <div class="g-note ${report.verdict.status}"><b>${STATUS_WORD[report.verdict.status]}:</b> ${esc(report.verdict.text)}${unread.length ? ` <b>${unread.map((server) => esc(server.name)).join(', ')}</b> ${unread.length > 1 ? 'прочитаны' : 'прочитан'} не полностью: ${esc(unread[0].error ?? '')}.` : ''}</div>
 <div class="cv-tiles">
 ${tile('ВМ под бэкапом', `${rows.length}`, `в ${report.jobs} ${plural(report.jobs, 'задании', 'заданиях', 'заданиях')}`)}
 ${tile('Объём ВМ', size ? sizeWords(size) : '—', 'занято на дисках ВМ, по Veeam')}
 ${tile('Точка вовремя', scheduled ? `${fresh}<small>%</small>` : '—', `${ok} из ${scheduled} ВМ по расписанию`, scheduled && fresh < 95 ? 'warn' : '')}
-${tile('Без свежей точки', `${crit + late}`, `<b class="crit">● ${crit} ошибка или нет точки</b> <b class="warn">● ${late} старая</b>`, crit ? 'crit' : late ? 'warn' : '')}
+${tile('Без свежей точки', `${crit + late}`, `<b class="crit">● ${crit} ошибка или нет точки</b> <b class="warn">● ${late} старая или предупреждение</b>`, crit ? 'crit' : late ? 'warn' : '')}
 ${tile('Не по расписанию', `${manual + elsewhere}`, `${manual} вручную · ${elsewhere} реплика или копия`)}
 </div>
 <div class="cv-cols">
