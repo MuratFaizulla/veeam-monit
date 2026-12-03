@@ -84,7 +84,8 @@ test('each machine stands by its own run and its newest point: fresh, failed, mi
   assert.equal(row('app01', 'WEB_daily').stateText, 'нет точки');
   assert.match(row('app01', 'WEB_daily').reason, /в последнем запуске её не было/);
   // In the run, yet its newest point is older than the run.
-  assert.deepEqual([row('old01', 'WEB_daily').state, row('old01', 'WEB_daily').stateText], ['warn', 'точка старая']);
+  // And says how old: three days.
+  assert.deepEqual([row('old01', 'WEB_daily').state, row('old01', 'WEB_daily').stateText], ['warn', 'точка старая · 3 дн.']);
   assert.equal(row('test01', 'TEST_manual').stateText, 'вручную');
   assert.equal(row('web01', 'WEB_replica').stateText, 'реплика: успешно');
   // An Org VDC: its machines are the ones its run took, named by what holds them.
@@ -311,6 +312,44 @@ test('a server is read for its machines: configurations filled in one by one, th
   assert.deepEqual(server.repositories, [{ id: 'rA', name: 'BKP01', key: 'smb:bkp01:100' }]);
   assert.deepEqual(server.backups[0].points, [{ name: 'web01', at: Date.parse('2026-12-02T22:10:00+05:00') }]);
   assert.equal(server.error, undefined);
+});
+
+test('a run is its session and Veeam\'s retries of it: a machine the first session saved is not late after the retry', async () => {
+  // TTC_KTZ_Telegram on 01.12: the run at 23:05 saved most machines by 23:15 and failed one; Veeam retried it at 00:31.
+  let retryEnd = '2026-12-02T00:21:00+05:00';
+  const reader = {
+    jobStates: async () => [{ id: 'j1', name: 'TTC_KTZ_Telegram', type: 'Backup', status: 'active', result: 'success' }],
+    jobConfigurations: async () => [{
+      id: 'j1', name: 'TTC_KTZ_Telegram', type: 'Backup',
+      schedule: { runAutomatically: true, daily: { isEnabled: true, dailyKind: 'SelectedDays', days: ['tuesday', 'thursday', 'saturday'], localTime: '23:05' }, retry: { isEnabled: true, retryCount: 3, awaitMinutes: 10 } },
+      virtualMachines: { includes: [{ name: 'tg01', hostName: 'vc01', type: 'VirtualMachine' }, { name: 'tg02', hostName: 'vc01', type: 'VirtualMachine' }] },
+    }],
+    jobConfiguration: async () => ({}),
+    repositoryStates: async () => [],
+    backups: async () => [{ id: 'b1', name: 'TTC_KTZ_Telegram', jobId: 'j1' }],
+    restorePoints: async () => [
+      { backupId: 'b1', name: 'tg01', creationTime: '2026-12-01T23:15:00+05:00' },
+      { backupId: 'b1', name: 'tg02', creationTime: '2026-12-02T00:35:00+05:00' },
+    ],
+    sessionsCreatedAfter: async () => [
+      { id: 's2', jobId: 'j1', sessionType: 'BackupJob', creationTime: '2026-12-02T00:31:00+05:00', endTime: '2026-12-02T00:40:00+05:00', result: { result: 'Success' } },
+      { id: 's1', jobId: 'j1', sessionType: 'BackupJob', creationTime: '2026-12-01T23:05:00+05:00', endTime: retryEnd, result: { result: 'Failed' } },
+    ],
+    machineResults: async (id) =>
+      id === 's1' ? [{ name: 'tg01', result: 'success' }, { name: 'tg02', result: 'failed', reason: 'Snapshot failed' }] : [{ name: 'tg02', result: 'success' }],
+  };
+  const server = await readMachinesServer('veeam01', reader, 'machines', AT, TZ);
+  const [job] = server.jobs;
+  assert.deepEqual(job.lastRun, { at: Date.parse('2026-12-01T23:05:00+05:00'), result: 'success' });
+  assert.deepEqual(job.tasks.map(({ name, result }) => `${name}:${result}`), ['tg01:success', 'tg02:success']);
+  const report = machinesReportOf({ at: AT, servers: [server], scope: ['veeam01'] });
+  assert.deepEqual(report.rows.map((row) => `${row.vm}:${row.stateText}`), ['tg01:свежая', 'tg02:свежая']);
+
+  // A retry Veeam started later than the job's retry window says is not folded in; the schedule still owes tg01 nothing newer.
+  retryEnd = '2026-12-01T23:50:00+05:00';
+  const apart = await readMachinesServer('veeam01', reader, 'machines', AT, TZ);
+  assert.equal(apart.jobs[0].lastRun.at, Date.parse('2026-12-02T00:31:00+05:00'));
+  assert.deepEqual(machinesReportOf({ at: AT, servers: [apart], scope: ['veeam01'] }).rows.map((row) => `${row.vm}:${row.stateText}`), ['tg01:свежая', 'tg02:свежая']);
 });
 
 test('a server that will not give its points is read for the rest, and says what it did not give', async () => {
