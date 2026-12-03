@@ -155,12 +155,13 @@ test('a run due by the schedule that never came leaves every point of the job la
 /** veeam01 and a second server, veeam02, on one share: a chain of each kind the old-chains section tells apart. */
 const twoServers = () => {
   const a = veeam01();
+  a.repositories.push({ id: 'rA2', name: 'AST01_FAS8200_7K_BKP02', key: 'smb:bkp02:100' });
   a.jobs.push(backupJob('jd', 'MOVED_job', { disabled: true, includes: [], lastRun: { at: AT - 10 * DAY, result: 'success' } }));
   a.backups.push(
     // veeam02's live chain, imported here: the same newest point.
     { id: 'a1', name: 'LIVE_on_02', jobId: '00000000-0000-0000-0000-000000000000', repositoryId: 'rA', points: points('x1', 20, 44) },
-    // The same name, written once and left: a newer chain of it lives.
-    { id: 'a3', name: 'LIVE_on_02', repositoryId: 'rA', points: points('x1', 200 * 24, 210 * 24) },
+    // The same name in another folder, left when the job moved to BKP01: a newer chain of it lives.
+    { id: 'a3', name: 'LIVE_on_02', repositoryId: 'rA2', points: points('x1', 200 * 24, 210 * 24) },
     // Nobody's.
     { id: 'a2', name: 'OLD_JOB', repositoryId: 'rA', points: [...points('o1', 400 * 24, 410 * 24), ...points('o2', 400 * 24)] },
     // Growing under an old name: somebody writes it.
@@ -194,7 +195,7 @@ test('an old chain is one nobody writes on any server; a live one imported from 
   assert.deepEqual(of('disabled'), ['OLD_disabled']);
   assert.deepEqual(of('removed'), ['ns01c']);
   assert.ok(!chains.some((chain) => chain.name === 'ELSEWHERE'), 'not on a repository of this server');
-  assert.deepEqual(hidden, { growing: 1, carriedOn: ['MOVED_job'] });
+  assert.deepEqual(hidden, { growing: 1, carriedOn: ['MOVED_job'], imported: 0, unread: [] });
 
   const old = chains.find((chain) => chain.name === 'OLD_JOB');
   assert.deepEqual([old.machines, old.points, old.first, old.last, old.repository], [2, 3, AT - 410 * DAY, AT - 400 * DAY, 'AST01_FAS8200_7K_BKP01']);
@@ -225,6 +226,38 @@ test('a chain another server imported is matched to the second, and a VeeamZIP i
   assert.deepEqual(named('SPLUNK_OLD').map((chain) => [chain.kind, chain.job, chain.servers.join()]), [['disabled', 'SPLUNK_OLD', 'veeam01,veeam02']]);
   assert.deepEqual(named('MONTHLY_live'), [], 'a live monthly chain, imported, is not old');
   assert.deepEqual(named('BaiterekFirewall-2_2026-06-16').map((chain) => [chain.kind, chain.repository]), [['outside', 'вне репозитория']]);
+});
+
+test('an import a server has not rescanned is the live chain of its folder, however old its points and whatever its job is called now', () => {
+  const reading = twoServers();
+  const [a, b] = reading.servers;
+  // CLT_KHC_1 Nurly zhol was CLT_KHC_ICCT_VM and writes on under that backup name; veeam01 lists it as it was at its last rescan, 40 days ago,
+  // and veeam02 keeps a week, so no point is in both.
+  b.jobs.push(backupJob('k5', 'CLT_KHC_1 Nurly zhol', { repositoryId: 'rB' }));
+  b.backups.push({ id: 'c5', name: 'CLT_KHC_ICCT_VM', jobId: 'k5', repositoryId: 'rB', points: points('AD01', 11, 35, 59) });
+  a.backups.push({ id: 'a10', name: 'CLT_KHC_ICCT_VM', jobId: '00000000-0000-0000-0000-000000000000', repositoryId: 'rA', points: points('AD01', 40 * 24, 41 * 24) });
+  // Imported under a name of its own, with a point of a live chain: the same chain too.
+  a.backups.push({ id: 'a11', name: 'KHC_copy_name', repositoryId: 'rA', points: [...points('AD01', 35), ...points('AD01', 30 * 24)] });
+  // Its chain left on BKP02 before the job moved is an old chain of a live job, by its backup's name.
+  a.backups.push({ id: 'a12', name: 'CLT_KHC_ICCT_VM', repositoryId: 'rA2', points: points('AD01', 230 * 24) });
+  const { chains, hidden } = chainsOf(reading);
+  assert.deepEqual(chains.filter((chain) => ['CLT_KHC_ICCT_VM', 'KHC_copy_name'].includes(chain.name)).map((chain) => [chain.kind, chain.repository]), [['stale', 'AST01_FAS8200_7K_BKP02']]);
+  assert.equal(hidden.imported, 1);
+});
+
+test('a job whose configuration and runs were not read takes no machine out', () => {
+  const server = veeam01();
+  server.jobs = [backupJob('j1', 'WEB_daily', { includes: [], tasks: undefined })];
+  server.backups = [{ id: 'b1', name: 'WEB_daily', jobId: 'j1', repositoryId: 'rA', points: [...points('web01', 11), ...points('db01', 11)] }];
+  assert.deepEqual(chainsOf({ at: AT, servers: [server], scope: ['veeam01'] }).chains, []);
+});
+
+test('a server not read in full is said above the old chains: its live chains may be among them', () => {
+  const reading = twoServers();
+  reading.servers[1].error = 'бэкапы: timeout of 30000ms exceeded';
+  const report = machinesReportOf(reading);
+  assert.deepEqual(report.hidden.unread, ['veeam02']);
+  assert.match(machinesReportPage(report, TZ), /Не все серверы прочитаны:<\/b> veeam02/);
 });
 
 test('an old chain\'s size is read from whichever server lists its files', async () => {
