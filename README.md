@@ -62,6 +62,7 @@ Veeam can already email a report per job session, and its console shows every se
 - ⚡ **What held a run back.** A job's card shows the bottleneck Veeam reported (Source, Proxy, Network, Target), the transport mode of every disk (NBD, HotAdd…), the proxies and the repository gateway used, and the machines that took longest.
 - 💻 **The VMs under backup, a server or all of them**: a PDF and an Excel of every VM, its job, its newest restore point and how its last run went; the VMs two jobs keep; and the old chains on the disk nothing adds to any more, with where in Veeam to delete each kind.
 - 📄 **Four PDF reports, asked for in the chat**: a job's last 30 days, with a verdict, every run, its machines and what to do, then every session as Veeam prints it; a job's restore points, five weeks a machine to a row, with missed Fulls, the chains and what they take up on disk; every repository of every server, with backups no job owns, how many jobs write at once hour by hour, and where a new job fits; and one server's month as a calendar, every night as it went or is planned, every job by the day and by the hour, and what runs past the window.
+- ⏳ **A report says how far it has got while it is made.** The message «⏳ Готовлю …» is edited step by step — which servers are read, a count within a step («файлы бэкапов — 120 из 310»), a bar of 🟩⬜, the time gone and the time it took last time — and ends «✅ Готово … за 18 с» with the file under it. The VM report waits for less the second time: what a server never answered, old chains' sizes and the other servers' readings are kept for a while.
 - ⌨️ **Commands and a menu** under the input field: digest, a job's card, the reports, a server's calendar, its VMs.
 - 🖥 **Several Veeam servers in one bot**. A server outside the domain can sign in with an account of its own.
 - 🔒 **Safe by default**: pinned Veeam certificates, a read-only account, an unprivileged container, and a bot that answers only its own groups.
@@ -187,7 +188,7 @@ Rather not build? Every release is published as an image, `ghcr.io/muratfaizulla
 | `/clear` | Empty General of the last two days, then put the menu back |
 | `/menu`, `/help` | The menu under the input field; this list |
 
-A name can be typed in part and in any case: `/job kingston db` finds `OPS_Veeam_DB_Kingston`. Most of them are keys of the menu under the input field too; `/check` is a button under the bot's answers.
+A report is answered at once with «⏳ Готовлю …», and that message shows its steps until the file is sent: see [docs/commands.md](docs/commands.md#while-a-report-is-made). A name can be typed in part and in any case: `/job kingston db` finds `OPS_Veeam_DB_Kingston`. Most of them are keys of the menu under the input field too; `/check` is a button under the bot's answers.
 
 ## Documentation
 
