@@ -88,6 +88,7 @@ test('each machine stands by its own run and its newest point: fresh, failed, mi
   assert.deepEqual([row('old01', 'WEB_daily').state, row('old01', 'WEB_daily').stateText], ['warn', 'точка старая · 3 дн.']);
   assert.equal(row('test01', 'TEST_manual').stateText, 'вручную');
   assert.equal(row('web01', 'WEB_replica').stateText, 'реплика: успешно');
+  assert.equal(row('web01', 'WEB_replica').repository, 'реплика: на хост');
   // An Org VDC: its machines are the ones its run took, named by what holds them.
   assert.deepEqual([row('vm-a', 'TTC_vdc').via, row('vm-a', 'TTC_vdc').vcenter, row('vm-a', 'TTC_vdc').kind], ['из ttc_main_vdc', 'vcd01.example.kz', 'vCD']);
   assert.deepEqual([row('vm-b', 'TTC_vdc').state, row('vm-b', 'TTC_vdc').reason], ['warn', 'Guest tools are not running']);
@@ -142,6 +143,19 @@ test('a machine also in a job run by hand is shown in the doubles, marked, and n
   assert.deepEqual(report.twice, [{ vm: 'REMS-DACA01', vcenter: 'vc01.example.kz', jobs: ['TTC_ASUEDT_REMS_DBS03', 'TTC_ASUEDT_REMS_DACA01 (вручную)'], manual: true }]);
   assert.ok(!report.findings.some((finding) => /в двух заданиях/.test(finding.title)));
   assert.match(machinesReportPage(report, TZ), /ВМ в двух заданиях <small>— 1, из них 1 — второе задание ручное/);
+});
+
+test('a job started by hand says what its last run warned of', () => {
+  // CLT_NIT_VCC_SUR_PIRAMIDA_16.226_17.2tb on veeamtonit: a migration replica, started by hand.
+  const server = veeam01();
+  server.jobs = [
+    backupJob('j1', 'CLT_NIT_VCC_SUR_PIRAMIDA', { type: 'VSphereReplica', manual: true, includes: [include('VM_IS_SUR_16.226')], tasks: [{ name: 'VM_IS_SUR_16.226', result: 'warning', reason: 'One or more source networks were possibly mapped onto the same cloud network.' }] }),
+    backupJob('j2', 'CLT_NIT_VM_EISUP', { manual: true, includes: [include('eisup01')], tasks: [{ name: 'eisup01', result: 'success' }] }),
+  ];
+  server.backups = [];
+  const rows = machinesReportOf({ at: AT, servers: [server], scope: ['veeam01'] }).rows;
+  assert.deepEqual(rows.map((row) => [row.vm, row.state, row.stateText]), [['eisup01', 'neutral', 'вручную'], ['VM_IS_SUR_16.226', 'warn', 'предупреждение']]);
+  assert.match(rows[1].reason, /mapped onto the same cloud network/);
 });
 
 test('a run due by the schedule that never came leaves every point of the job late', () => {
@@ -432,7 +446,10 @@ test('a server is read for its machines: configurations filled in one by one, th
       return [{ name: 'web01', result: 'success', reason: '' }];
     },
   };
+  // A scale-out repository the states leave out: named from the list a job card reads.
+  reader.inventoryNames = async () => ({ repositories: new Map([['rA', 'BKP01'], ['sobr', 'SOBR_AST']]), proxies: new Map() });
   const server = await readMachinesServer('veeam01', reader, 'machines', AT, TZ);
+  assert.deepEqual(server.repositories.map((repository) => repository.name), ['BKP01', 'SOBR_AST']);
   assert.deepEqual(asked, ['config:j1', 'config:j2', 'tasks:s2']);
   const [web, off] = server.jobs;
   assert.deepEqual(web.lastRun, { at: Date.parse('2026-12-02T22:00:00+05:00'), result: 'success' });
@@ -443,7 +460,7 @@ test('a server is read for its machines: configurations filled in one by one, th
   assert.deepEqual(off.includes, [{ name: 'gone01', host: 'vc01', type: 'VirtualMachine', size: 40 * GB }]);
   // Older than the sessions read: when it last ran comes from its state.
   assert.equal(off.lastRun.at, Date.parse('2026-10-01T22:00:00+05:00'));
-  assert.deepEqual(server.repositories, [{ id: 'rA', name: 'BKP01', key: 'smb:bkp01:100' }]);
+  assert.deepEqual(server.repositories[0], { id: 'rA', name: 'BKP01', key: 'smb:bkp01:100' });
   assert.deepEqual(server.backups[0].points, [{ name: 'web01', at: Date.parse('2026-12-02T22:10:00+05:00') }]);
   assert.equal(server.error, undefined);
 });

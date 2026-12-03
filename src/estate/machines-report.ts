@@ -363,10 +363,13 @@ const rowOf = (
   const reason = task?.reason || undefined;
   const state = (state: MachineState, stateText: string, why?: string): MachineRow => ({ ...base, state, stateText, ...(why ? { reason: why } : {}) });
 
+  // What its last run said of it, whether Veeam or a person started that run: a replica of a
+  // migration, started by hand, warns as much as a nightly backup does.
   if (task?.result === 'failed') return state('crit', 'ошибка', reason);
+  if (task?.result === 'warning' && (job.manual || kind === 'Replica' || kind === 'Copy')) return state('warn', 'предупреждение', reason);
   if (job.manual) return state('neutral', 'вручную');
-  if (kind === 'Replica') return task?.result === 'warning' ? state('warn', 'предупреждение', reason) : state(task ? 'ok' : 'neutral', task ? 'реплика: успешно' : 'реплика');
-  if (kind === 'Copy') return task?.result === 'warning' ? state('warn', 'предупреждение', reason) : state('neutral', 'копия');
+  if (kind === 'Replica') return state(task ? 'ok' : 'neutral', task ? 'реплика: успешно' : 'реплика');
+  if (kind === 'Copy') return state('neutral', 'копия');
   if (!points?.count) {
     return state('crit', 'нет точки', task ? 'запуск прошёл, а точки нет' : job.lastRun ? 'в последнем запуске её не было: добавлена позже или не найдена' : undefined);
   }
@@ -556,6 +559,11 @@ export const chainsOf = (reading: MachinesReading): { chains: OldChain[]; hidden
 
 const STATE_ORDER: Record<MachineState, number> = { crit: 0, warn: 1, neutral: 2, ok: 3 };
 
+/** What a replica writes to: the host it replicates to, not a repository. */
+export const REPLICA_TARGET = 'реплика: на хост';
+/** A repository the job names and no list of the server has: a scale-out or a cloud one. */
+export const UNLISTED = 'не в списке репозиториев';
+
 export const machinesReportOf = (reading: MachinesReading): MachinesReport => {
   const scoped = reading.servers.filter((server) => reading.scope.includes(server.server));
   const every = reading.scope.length > 1;
@@ -574,7 +582,7 @@ export const machinesReportOf = (reading: MachinesReading): MachinesReport => {
       }
       if (!machines.length) continue;
       jobs += 1;
-      const repository = (job.repositoryId && repositories.get(job.repositoryId)) || '—';
+      const repository = kindOf(job.type) === 'Replica' ? REPLICA_TARGET : job.repositoryId ? repositories.get(job.repositoryId) ?? UNLISTED : '—';
       for (const machine of machines) rows.push(rowOf(reading.at, server, job, machine, byJob.get(job.id)?.get(machine.name.toLowerCase()), repository));
     }
   }
@@ -728,13 +736,13 @@ const findingsOf = (report: MachinesReport): MachinesFinding[] => {
     });
   }
   // Five at most: three jobs in trouble, then a machine backed up twice every night — which
-  // three failing jobs must not push off — then the old chains, then the rest.
+  // three failing jobs must not push off — then three jobs that warned, then the old chains, then the rest.
   const crit = found.filter((finding) => finding.status === 'crit');
   const doubles = found.filter((finding) => finding.status === 'warn' && finding.title.includes('в двух заданиях'));
   const warn = found.filter((finding) => finding.status === 'warn' && !doubles.includes(finding));
   const chains = found.filter((finding) => finding.status === 'ok' && /цепоч/.test(finding.title));
   const info = found.filter((finding) => finding.status === 'ok' && !chains.includes(finding));
-  return [...crit.slice(0, 3), ...doubles, ...chains, ...warn, ...crit.slice(3), ...info].slice(0, 5);
+  return [...crit.slice(0, 3), ...doubles, ...warn.slice(0, 3), ...chains, ...warn.slice(3), ...crit.slice(3), ...info].slice(0, 5);
 };
 
 const verdictOf = (report: MachinesReport): MachinesReport['verdict'] => {
