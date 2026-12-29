@@ -58,6 +58,7 @@ Veeam can already email a report per job session, and its console shows every se
 - 🔁 **Veeam's retries count as one run.** An alert says whether Veeam will try again and when, and the run is followed to its end in one more message rather than one per attempt.
 - 📌 **Seven live topics**: monitor health, running jobs, upcoming runs, speed, repositories, protection, and backups left behind by deleted jobs.
 - 🛡 **Protection is judged by restore points, per machine**, against each job's own rhythm and its Full schedule, not by a bare "Success".
+- ♻️ **Restores**: when somebody restores a VM, runs an Instant Recovery, pulls files out of a point or fails a replica over, the chat hears when it starts and when it ends — from which repository, onto which host and datastore, how much and how fast, and why it failed.
 - 🗄 **Veeam's own configuration backup**, what a lost backup server is rebuilt from: a warning when it failed, went out of date or is not made at all.
 - ⚡ **What held a run back.** A job's card shows the bottleneck Veeam reported (Source, Proxy, Network, Target), the transport mode of every disk (NBD, HotAdd…), the proxies and the repository gateway used, and the machines that took longest.
 - 💻 **The VMs under backup, a server or all of them**: a PDF and an Excel of every VM, its job, its newest restore point and how its last run went; the VMs two jobs keep; and the old chains on the disk nothing adds to any more, with where in Veeam to delete each kind.

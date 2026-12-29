@@ -118,6 +118,7 @@ export const NOTIFICATION_KINDS = [
   'infrastructure',
   'repository',
   'security',
+  'restore',
   'digest',
   'manual',
 ] as const;

@@ -19,6 +19,7 @@ import { ServerEstate, ServerEstates, workingOn } from '../estate/server-estates
 import { RepositoryReports } from '../estate/repository-reports';
 import { ConfigBackup, configBackupOf, CONFIG_BACKUP_RUNS, explained, unexplained } from '../estate/config-backup';
 import { sendConfigBackupAlarm } from './config-backup-alarm';
+import { RestoreWatch } from './restore-watch';
 
 const HOUR = 3_600_000;
 
@@ -45,6 +46,8 @@ interface Watch {
   jobs?: ServerStatus['jobs'];
   /** What the bot says about this server's jobs. */
   alerts: JobAlerts;
+  /** What the bot says about the restores somebody runs on this server. */
+  restores: RestoreWatch;
   /** When its configuration backup was last asked about, epoch ms. */
   configBackupAskedAt?: number;
   /** Its configuration backup as last read; absent until read, or while the reading cannot be trusted. */
@@ -125,6 +128,7 @@ export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
           (event) => sending.send(event),
           { timezone: this.config.timezone, cooldownMs: this.config.jobAlertCooldownMs, now: this.now },
         ),
+        restores: new RestoreWatch(estate.reader, sending, { timezone: this.config.timezone, now: this.now }),
       };
     });
   }
@@ -283,6 +287,8 @@ export class MonitorService implements Monitor, OnModuleInit, OnModuleDestroy {
     let repositories: RepositoryCapacity[] | undefined;
     if (authenticated) {
       if (jobs) await this.step(watch, 'alerts', () => watch.alerts.check(jobs, evidence));
+      // Every server, every cycle: a restore is somebody waiting on a machine, on whichever server it is.
+      await this.step(watch, 'restores', () => watch.restores.check());
       repositories = await this.step(watch, 'repositories', () => this.checkRepositories(watch));
       if (this.configBackupDue(watch)) {
         await this.step(watch, 'configuration backup', () => this.checkConfigBackup(watch));

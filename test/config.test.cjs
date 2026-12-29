@@ -316,6 +316,7 @@ test('with nothing set, every setting has the default it has always had', () => 
         infrastructure: '🖥 Infrastructure',
         repository: '💾 Repositories',
         security: '🛡 Security',
+        restore: '♻️ Restores',
         digest: '📊 Daily digest',
         manual: '📣 Announcements',
       },
