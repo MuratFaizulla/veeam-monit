@@ -7,7 +7,7 @@
  *   GET /api/v1/serverTime                                  — reachability
  *   GET /api/v1/jobs/states                                 — VeeamJobState
  *   GET /api/v1/jobs, /api/v1/jobs/{id}                     — VeeamJob
- *   GET /api/v1/sessions                                    — VeeamSession
+ *   GET /api/v1/sessions                                    — VeeamSession, restores included
  *   GET /api/v1/sessions/{id}/taskSessions                  — VeeamTaskSession
  *   GET /api/v1/sessions/{id}/logs, /api/v1/taskSessions/{id}/logs — VeeamLogRecord
  *   GET /api/v1/backups, /api/v1/restorePoints              — VeeamBackup, VeeamRestorePoint
@@ -73,6 +73,8 @@ export interface VeeamSession {
   result?: {
     result?: string;
     message?: string;
+    /** Somebody stopped it; `null` on some kinds, as on an Instant Recovery. */
+    isCanceled?: boolean | null;
   };
 }
 

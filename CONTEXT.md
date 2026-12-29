@@ -265,6 +265,28 @@ either way.
 The reading is `src/estate/config-backup.ts`; the alarm
 `src/monitor/config-backup-alarm.ts`; 🩺 says when the latest good one was made.
 
+## Restore
+
+What somebody brought back out of a backup or a replica, by hand: a whole
+machine, an Instant Recovery, files out of a point, a failover. A session of its
+own, whose type says the kind (`RESTORE_KINDS` in `src/estate/restores.ts`);
+no job owns it, so neither the job list nor a job's sessions show it, and no
+job alert ever said one failed.
+
+Every cycle, on every server, the sessions begun in the last day — or since the
+oldest restore still going, an Instant Recovery runs for days — are read, and a
+restore is said twice: when it starts, and when it ends. Its log says where it
+came from and where it went (repository, host, datastore, the name it was given),
+how much and how fast, and why it failed. A failed one is critical; one
+somebody canceled is not.
+
+What was said is kept in memory, not in the state file. The first reading after
+a start says nothing, so a restart does not announce a day of restores again; a
+restore that began and ended while the bot was down is not said.
+
+The reading is `src/estate/restores.ts`; the alerts `src/monitor/restore-watch.ts`,
+under the kind `restore`, whose topic in `kind` mode is `TELEGRAM_TOPIC_RESTORES`.
+
 ## Repository report
 
 Every repository of every server, as one PDF `/repos` sends: how full it is,

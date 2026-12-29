@@ -45,6 +45,19 @@ Veeam retries only the runs it started itself, so for jobs that are started by h
 - The run being followed is kept in `data/telegram-state.json`, so restarting the bot between attempts does not lose the last message.
 - The list of machines under an alert comes from the session's tasks (REST API 1.2) or from its log (1.1). Up to five machines of each kind are shown, the rest are counted. Veeam's internal lines (connection parameters with the user name, agent traces) are cut out.
 
+## Restores
+
+A restore belongs to no job, so the job alerts never see one. The bot reads the sessions of the last day on every server, every cycle, and says of each restore:
+
+- **when it starts**: «Restore started», its kind and the repository it is read from;
+- **when it ends**: «Restore finished», «Restore finished with warnings», «Restore failed» or «Restore canceled», with how long it took, the name it was given, the host and datastore it went to, its size and speed. A failed one is critical and carries Veeam's reason from its log; one canceled by hand is not an alarm.
+
+The kinds: entire VM restore, Instant Recovery (and of a disk), Quick Migration, file-level restore (Windows and Linux), a backup published via mount, a file share restore, a Cloud Director VM or vApp restore, an Entra ID restore, and a replica's failover, planned or permanent failover, failback and their undo and commit.
+
+Where they go: in `single` mode, a failure to 🚨 Alerts and the rest to General; in `kind` mode, to «♻️ Restores» (`TELEGRAM_TOPIC_RESTORES`). A rule in the routes file can send `"kind": "restore"` anywhere.
+
+After a restart the bot says nothing of the restores it finds already there: a restore that began and ended while it was down is in Veeam's history, not in the chat.
+
 ## The configuration backup
 
 Veeam's configuration backup is what a lost backup server is rebuilt from: its jobs, repositories and passwords. Every half hour the bot reads the last ten runs of it on every server and warns when:
@@ -79,5 +92,5 @@ Servers are listed in `VEEAM_SERVERS`, comma-separated, and share one account. A
 - **Alerts** come from every server into the same topics. With more than one server, the title starts with the server's name: `BAAS · Files — failed`. The daily digest comes for each server.
 - **The live topics, `/digest` and `/job`** show the selected server: the first in the list until somebody picks another with «🖥 Серверы» or `/servers`. The choice is shared by the whole group and survives a restart.
 - 🩺 is about every server: its first line counts the ones that are fine («🟡 4 из 5 серверов в порядке»), a server in trouble comes first with the reason in Veeam's or the network's words, the selected one is 🔵 and leads the servers that are fine (in trouble it stays 🔴: trouble matters more), and the IP addresses of all of them are listed together under the list. The last line says when the message was written and how often the servers are checked.
-- **Load.** Every cycle asks each server for its availability, job states and repositories, and every half hour for its configuration backup. The restore point scan and the sessions in progress are read from the selected server only; after a switch the first refresh can take up to a minute.
+- **Load.** Every cycle asks each server for its availability, job states, repositories and the sessions of the last day (for the restores), and every half hour for its configuration backup. The restore point scan and the sessions in progress are read from the selected server only; after a switch the first refresh can take up to a minute.
 - **A new server** is only remembered on its first cycle: jobs that had already failed on it do not come as alerts. The same goes for a renamed server.

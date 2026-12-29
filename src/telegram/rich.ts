@@ -144,6 +144,7 @@ const KIND_WORDS: Record<NotificationKind, string> = {
   infrastructure: 'Veeam server',
   repository: 'repository',
   security: 'security',
+  restore: 'restore',
   digest: 'сводка по заданиям',
   manual: 'message',
 };

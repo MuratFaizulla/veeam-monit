@@ -469,6 +469,7 @@ export const readConfig = (env: Environment): AppConfig =>
           infrastructure: read.text('TELEGRAM_TOPIC_INFRASTRUCTURE', '🖥 Infrastructure'),
           repository: read.text('TELEGRAM_TOPIC_REPOSITORY', '💾 Repositories'),
           security: read.text('TELEGRAM_TOPIC_SECURITY', '🛡 Security'),
+          restore: read.text('TELEGRAM_TOPIC_RESTORES', '♻️ Restores'),
           digest: read.text('TELEGRAM_TOPIC_DIGEST', '📊 Daily digest'),
           manual: read.text('TELEGRAM_TOPIC_MANUAL', '📣 Announcements'),
         },
