@@ -36,7 +36,7 @@
 
 ## About
 
-Veeam Telegram Monitor is a bot for teams that run [Veeam Backup & Replication](https://www.veeam.com/). It reads Veeam's REST API and keeps a Telegram group informed: it alerts when a job fails or recovers and when a repository runs short of space, and it keeps **live topics**, messages it edits in place, that show what is running now, what is scheduled next and which jobs lack fresh restore points.
+Veeam Telegram Monitor is a bot for teams that run [Veeam Backup & Replication](https://www.veeam.com/). It reads Veeam's REST API and keeps a Telegram group informed: it alerts when a job fails or recovers, when a repository runs short of space and when somebody restores a machine out of a backup, and it keeps **live topics**, messages it edits in place, that show what is running now, what is scheduled next and which jobs lack fresh restore points.
 
 The bot is read-only: it never starts, stops or changes anything in Veeam. It needs no public address, because it pulls its updates from Telegram, and it runs as a single Docker container next to your backup server.
 
@@ -50,6 +50,7 @@ Veeam can already email a report per job session, and its console shows every se
 - **One message per problem, not per attempt.** By default Veeam retries a failed job three times, so one bad night looks like four failures. The bot counts them as one run, says whether Veeam will try again and when, and follows the run to its end in one more message: recovered, or failed for good.
 - **"Success" is not the same as "protected".** A job can report success and still leave a machine without a fresh restore point, or skip the Full it was scheduled for. The bot judges restore points per machine, against each job's own rhythm: a nightly job two days stale has missed two backups; a weekly one has not.
 - **The answer is in the chat the team already reads.** Live topics replace "can somebody open the console and check?", and `/job` answers a question about one job in seconds, including what held its last run back.
+- **A restore is somebody waiting on a machine.** It belongs to no job, so Veeam's job reports never mention it, and the first anybody hears of a restore that failed is the person who started it. The bot says when every restore starts and how it ended, with Veeam's reason when it failed.
 - **Several Veeam servers, one place.** Alerts come from all of them; the live topics show the one selected in the menu.
 
 ## Features
@@ -58,7 +59,32 @@ Veeam can already email a report per job session, and its console shows every se
 - 🔁 **Veeam's retries count as one run.** An alert says whether Veeam will try again and when, and the run is followed to its end in one more message rather than one per attempt.
 - 📌 **Seven live topics**: monitor health, running jobs, upcoming runs, speed, repositories, protection, and backups left behind by deleted jobs.
 - 🛡 **Protection is judged by restore points, per machine**, against each job's own rhythm and its Full schedule, not by a bare "Success".
-- ♻️ **Restores**: when somebody restores a VM, runs an Instant Recovery, pulls files out of a point or fails a replica over, the chat hears when it starts and when it ends — from which repository, onto which host and datastore, how much and how fast, and why it failed.
+- ♻️ **Restores**: when somebody restores an entire VM, runs an Instant Recovery or a Quick Migration, pulls files out of a point (Windows or Linux), restores into Cloud Director or fails a replica over and back, the chat hears when it starts and when it ends — from which repository, under which name, onto which host and datastore, how much, how fast and how long it took. A failed restore is a critical alert with Veeam's reason; one canceled by hand is not.
+
+  <details>
+  <summary>What a restore says in the chat</summary>
+
+  ```text
+  ℹ️ Restore finished: ops-db-01
+  Kind         Entire VM restore
+  Started      today at 12:38
+  Took         4 min
+  From         REPO_SSD_01
+  Restored as  ops-db-01_restoretest
+  Host         esx01.example.com
+  Datastore    DS_RESTORE_01
+  Size         320 GB
+  Speed        241 MB/s [hotadd]
+
+  🔴 Restore failed: ops-app-02
+  Kind         File-level restore (Linux)
+  Took         12 min
+  From         REPO_7K_03
+  Failed to mount restore point.
+  ```
+
+  In the default `single` routing a failed restore goes to 🚨 Alerts and the rest to General; in `kind` routing all of them go to «♻️ Restores». More in [Telegram](docs/telegram.md#restores).
+  </details>
 - 🗄 **Veeam's own configuration backup**, what a lost backup server is rebuilt from: a warning when it failed, went out of date or is not made at all.
 - ⚡ **What held a run back.** A job's card shows the bottleneck Veeam reported (Source, Proxy, Network, Target), the transport mode of every disk (NBD, HotAdd…), the proxies and the repository gateway used, and the machines that took longest.
 - 💻 **The VMs under backup, a server or all of them**: a PDF and an Excel of every VM, its job, its newest restore point and how its last run went; the VMs two jobs keep; and the old chains on the disk nothing adds to any more, with where in Veeam to delete each kind.
@@ -74,12 +100,13 @@ Veeam can already email a report per job session, and its console shows every se
 flowchart LR
     V["Veeam Backup & Replication<br/>REST API :9419"] -- "HTTPS, read only<br/>every minute" --> B["Veeam Telegram Monitor<br/>one Docker container"]
     B -- "alerts" --> A["🚨 Alerts · 🟢 Recovered"]
+    B -- "restores: started, finished, failed" --> R["General · ♻️ Restores"]
     B -- "edited in place" --> L["Live topics<br/>🩺 ▶️ 📅 📈 💾 🛡"]
     G["General<br/>menu and commands"] -- "/job · /points · /repos · /calendar · /vms · /digest" --> B
     B -- "PDF reports" --> G
 ```
 
-Every minute the bot asks each Veeam server for its jobs and repositories, and the selected server for the sessions in progress; once an hour it scans every restore point of the selected server. Alerts go to their topic once per run; the live topics are rewritten in place. What the bot must remember across restarts (last results, runs Veeam is still retrying, the IDs of its messages) is kept in one JSON file. More in [docs/architecture.md](docs/architecture.md).
+Every minute the bot asks each Veeam server for its jobs, its repositories and the sessions of the last day, where it finds the restores somebody started, and the selected server for the sessions in progress; once an hour it scans every restore point of the selected server. Alerts go to their topic once per run; the live topics are rewritten in place. What the bot must remember across restarts (last results, runs Veeam is still retrying, the IDs of its messages) is kept in one JSON file. More in [docs/architecture.md](docs/architecture.md).
 
 ## Screenshots
 
