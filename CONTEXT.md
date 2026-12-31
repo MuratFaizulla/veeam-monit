@@ -288,6 +288,10 @@ The reading is `src/estate/restores.ts`; the alerts `src/monitor/restore-watch.t
 under the kind `restore`, whose topic is `TELEGRAM_TOPIC_RESTORES` (in `single` mode
 a failed one goes to the alerts). One going on is also in ▶️, beside the jobs.
 
+The **Restore report** (`/restores`, `src/estate/restores-report.ts`) is a month of
+them as a PDF. A failed restore counts against it only while the same machine was
+not restored on that server later.
+
 ## Repository report
 
 Every repository of every server, as one PDF `/repos` sends: how full it is,

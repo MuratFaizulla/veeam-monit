@@ -30,6 +30,7 @@ import {
   MACHINES,
   EVERY_SERVER,
   REPORT_MACHINES,
+  REPORT_RESTORES,
   REPORT_REPOSITORIES,
 } from './menu';
 import { serverIcon } from '../live/format';
@@ -215,6 +216,8 @@ export class TelegramCommandsService implements Answers {
     if (key.kind === 'server') return this.selected(key.name);
     if (key.kind === 'repository') return this.repositories({ ...asked, argument: key.name });
     if (key.kind === 'calendar') return this.calendar({ ...asked, argument: key.name }, true);
+    // Every server at once: whoever looks for a restore knows the machine, not the server.
+    if (key.kind === 'report' && key.which === 'restores') return this.restores({ ...asked, argument: '' }, true);
     if (key.kind === 'report') return key.which === 'machines' ? this.machinesChoices() : this.reportChoices();
     if (key.kind === 'machines') return this.machines({ ...asked, argument: key.name || 'все' }, true);
     if (key.kind === 'job') return this.job(key.name);
@@ -488,7 +491,16 @@ export class TelegramCommandsService implements Answers {
     return this.coming(asked, { ...answer, later: answer.later }, pressed ? mainMenu({ selective: true }) : undefined);
   }
 
-  /** The 📄 key: which report — the VMs under backup, or the repositories. */
+  /** `/restores` — the restores of the last month as a PDF: said at once to be coming, and the PDF follows. */
+  restores(asked: Asked, pressed = false): Reply {
+    const tooSoon = this.tooSoon(`restores:${asked.argument.trim().toLowerCase()}`, asked.chat);
+    if (tooSoon) return tooSoon;
+    const answer = this.estate.restores(asked.argument);
+    if (!answer.later) return { lines: [answer.text], markup: mainKeyboard() };
+    return this.coming(asked, { ...answer, later: answer.later }, pressed ? mainMenu({ selective: true }) : undefined);
+  }
+
+  /** The 📄 key: which report — the VMs under backup, the repositories, or the restores. */
   private reportKinds(): Reply {
     return {
       lines: [
@@ -498,6 +510,8 @@ export class TelegramCommandsService implements Answers {
         'ВМ в двух заданиях и старые цепочки на диске с тем, где их удалить. PDF и Excel.',
         '',
         `${REPORT_REPOSITORIES} — место, кто пишет и когда, бэкапы без задачи. PDF.`,
+        '',
+        `${REPORT_RESTORES} — что восстанавливали за 30 дней на всех серверах и чем закончилось. PDF.`,
         '',
         'Выберите кнопкой под полем ввода.',
       ],

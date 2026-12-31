@@ -10,6 +10,7 @@ import { JobChoice, PointsChoice } from './job-choices';
 import { JobReports } from './job-reports';
 import { PointsReports } from './points-reports';
 import { ReportChoices, RepositoryReports } from './repository-reports';
+import { RestoresReports } from './restores-reports';
 import { ServerEstate, ServerEstates, workingOn } from './server-estates';
 
 /** The Selected server's jobs, for the job menu. */
@@ -65,6 +66,7 @@ export class EstateAnswers {
     private readonly pointsReports: PointsReports,
     private readonly calendarReports: CalendarReports,
     private readonly machinesReports?: MachinesReports,
+    private readonly restoresReports?: RestoresReports,
   ) {
     this.named = estates.all.length > 1;
   }
@@ -197,6 +199,15 @@ export class EstateAnswers {
     if (EVERY.has(query.trim().toLowerCase())) return this.machinesReports.asked(undefined);
     const estate = serverNamed(this.estates, this.store, query);
     return 'text' in estate ? estate : this.machinesReports.asked(estate);
+  }
+
+  /** The restores of the last month: of every server, or of the one `query` names. */
+  restores(query: string): Answer {
+    if (!this.restoresReports) return { text: 'Отчёт по восстановлениям недоступен.' };
+    const name = query.trim().toLowerCase();
+    if (!name || EVERY.has(name)) return this.restoresReports.asked(undefined);
+    const estate = serverNamed(this.estates, this.store, query);
+    return 'text' in estate ? estate : this.restoresReports.asked(estate);
   }
 }
 

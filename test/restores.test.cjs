@@ -226,3 +226,76 @@ test('a session whose result is not a word does not take the list down', () => {
   assert.equal(sessionOf({ result: { result: null } }).result.result, 'none');
   assert.equal(sessionOf({ result: { result: 'FAILED' } }).result.result, 'failed');
 });
+
+/* ------------------------------------------------------------------ *
+ * The Restore report
+ * ------------------------------------------------------------------ */
+
+const { sessionOf } = require('../dist/veeam/estate');
+const readerOf = (sessions, logs = {}) => ({
+  sessionsCreatedAfter: async () => sessions.map(sessionOf),
+  sessionLog: async (id) => {
+    if (!logs[id]) throw new Error('Not found');
+    return logs[id].records;
+  },
+});
+
+test('the restore report counts how each ended, and tells a failure brought back later from one that was not', async () => {
+  const { readRestores } = require('../dist/estate/restores-reports');
+  const { restoresReportOf } = require('../dist/estate/restores-report');
+  const { restoresReportPage } = require('../dist/estate/restores-report-page');
+  const at = Date.now();
+  const ended = (result, extra = {}) => ({ state: 'Stopped', result, took: 5 * MINUTE, ...extra });
+  const one = await readRestores({ name: 'veeam01', reader: readerOf([
+    restoreSession('r5', 'RestoreVm', 'ops-db-05', 2 * MINUTE),
+    restoreSession('r4', 'RestoreVm', 'ops-db-01', 20 * MINUTE, ended('Success')),
+    restoreSession('r3', 'RestoreVm', 'ops-db-01', 40 * MINUTE, ended('Failed')),
+    restoreSession('r2', 'InstantRecovery', 'ops-<app>-02', 60 * MINUTE, ended('Failed')),
+    restoreSession('r1', 'FileLevelRestore', 'FLR_[ops-db-03]', 80 * MINUTE, ended('Failed', { canceled: true })),
+    restoreSession('b1', 'BackupJob', 'OPS_Exchange', 80 * MINUTE, ended('Success')),
+  ], { r4: VM_RESTORE_LOG, r2: logOf(['Failed', 'No space left on <datastore>']), r3: logOf(), r1: logOf() }) }, at);
+  const two = await readRestores({ name: 'veeam02', reader: { sessionsCreatedAfter: async () => { throw new Error('timeout'); } } }, at);
+
+  const report = restoresReportOf([one, two], at, 'Все серверы');
+  assert.deepEqual(report.rows.map((row) => [row.name, row.outcome, row.broughtBack]), [
+    ['ops-db-05', 'running', undefined],
+    ['ops-db-01', 'success', undefined],
+    ['ops-db-01', 'failed', true],
+    ['ops-<app>-02', 'failed', false],
+    ['ops-db-03', 'canceled', undefined],
+  ]);
+  assert.equal(report.unlogged, 1, 'the running one has no log yet');
+  assert.equal(report.verdict.status, 'warn');
+  assert.match(report.verdict.text, /^1 восстановление закончилось ошибкой/);
+  assert.deepEqual(report.servers.map(({ name, count, failed, error }) => [name, count, failed, error]), [['veeam01', 5, 2, undefined], ['veeam02', 0, 0, 'timeout']]);
+
+  const html = restoresReportPage(report, 'Asia/Qyzylorda');
+  assert.match(html, /No space left on &lt;datastore&gt;/);
+  assert.doesNotMatch(html, /<app>|<datastore>/);
+  assert.match(html, /ops-db-01_<wbr>restoretest/);
+  assert.match(html, /Потом восстановили удачно/);
+
+  assert.equal(restoresReportOf([{ name: 'a', restores: [], unlogged: 0 }], at, 'a').verdict.status, 'ok');
+  assert.equal(restoresReportOf([two], at, 'veeam02').verdict.status, 'unknown', 'not read is not "none"');
+});
+
+test('/restores is about every server, or the one its name points at, and sends a PDF', async () => {
+  const { RestoresReports } = require('../dist/estate/restores-reports');
+  const { EstateAnswers } = require('../dist/estate/estate-answers');
+  const all = ['veeam01', 'veeam02'].map((name) => ({ name, key: name, reader: readerOf([restoreSession(name, 'RestoreVm', `vm-of-${name}`, MINUTE)]) }));
+  const estates = { all, timezone: 'UTC', selected: () => all[0] };
+  const pages = [];
+  const reports = new RestoresReports(
+    { getOrThrow: () => ({ timezone: 'UTC' }) }, estates, { print: async (page) => (pages.push(page), Buffer.from('%PDF')) },
+  );
+  const answers = new EstateAnswers(estates, { selectedServer: () => undefined }, undefined, undefined, undefined, undefined, undefined, reports);
+
+  const every = await answers.restores('').later(() => undefined);
+  assert.match(every.document.filename, /^Восстановления Все серверы \d\d\.\d\d\.\d{4}\.pdf$/);
+  assert.match(every.text, /^♻️ <b>Восстановления · Все серверы<\/b> — 2/);
+  assert.match(pages[0], /vm-of-veeam01[\s\S]*vm-of-veeam02|vm-of-veeam02[\s\S]*vm-of-veeam01/);
+
+  await answers.restores('02').later(() => undefined);
+  assert.doesNotMatch(pages[1], /vm-of-veeam01/);
+  assert.match(answers.restores('baas').text, /Сервера «baas» нет/);
+});
