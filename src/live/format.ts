@@ -156,6 +156,11 @@ export interface RunningJob {
 
 export interface LiveRunning {
   jobs: RunningJob[];
+  /**
+   * Restores going on, `type` being the kind in words. Beside the jobs and
+   * not among them: no job owns one, and the count of jobs is of jobs.
+   */
+  restores?: RunningJob[];
   totalJobs: number;
   /** Only shown while nothing is running; the schedule slot owns the full list. */
   next?: ScheduledRun | null;
@@ -355,8 +360,21 @@ export const renderRunning = (running: LiveRunning, clock: Clock): string => {
     return truncate(lines.join('\n'));
   }
 
+  const restores = running.restores ?? [];
+  // Few at a time and waited for by somebody, so they come first; past ten
+  // they would push the jobs out of the message.
+  const restoring = restores.length
+    ? [
+        `♻️ <b>Восстановление: ${restores.length}</b>`,
+        '',
+        ...restores.slice(0, 10).flatMap((restore) => [...jobBlock(restore, clock), '']),
+        ...(restores.length > 10 ? [`…и ещё ${restores.length - 10}`, ''] : []),
+      ]
+    : [];
+
   if (running.jobs.length === 0) {
     lines.push(
+      ...restoring,
       '💤 <b>Сейчас не выполняется ни одно задание</b>',
       '',
       `<b>Заданий всего:</b> ${running.totalJobs}`,
@@ -374,6 +392,7 @@ export const renderRunning = (running: LiveRunning, clock: Clock): string => {
   return truncate(
     fitted(count, (shown) => {
       const body: string[] = [
+        ...restoring,
         `▶️ <b>Сейчас ${plural(count, 'выполняется', 'выполняются', 'выполняются')}: ` +
           `${count} ${plural(count, 'задание', 'задания', 'заданий')}</b>`,
         '',

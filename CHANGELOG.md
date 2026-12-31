@@ -37,6 +37,8 @@ The bot speaks Russian, so the quotes of its messages and buttons below stay in 
 
 ### Changed
 
+- Restores have their own topic, «♻️ Restores», in the default `single` routing too, instead of General; a failed one still goes to 🚨 Alerts.
+- ▶️ Running now shows the restores going on, with their percent, above the jobs; 📈 no longer lists them among Veeam's own sessions.
 - The alerts and the job card are rich messages too, and the summary takes the same look: the look of the PDF reports' first page. The title with its colour — what a notification shows — and under it the verdict in a word, «Критично», «Внимание», «Норма», with the facts that place it; the verdict in a sentence set off with a bar, as the reports set theirs; sections under headings with ruled tables; and a footer naming Veeam Backup & Replication, what the message is and when, in the reader's own zone. An alert sets off what happens next — Veeam's retry, or that there are no more — and lists its machines in a table, twenty of each kind. A job card sets off that it runs now or why its last run went wrong, then «Коротко», what did not go through, the run's speed, the last runs and the points, with the settings and the machines folded. Where Telegram refuses a rich message, the plain one goes, as before; `TELEGRAM_RICH_MESSAGES=false` sends plain ones only. See [Commands](docs/commands.md#rich-messages).
 - «📄 Отчёт» (report) asks which report first: «💻 ВМ под бэкапом» (VMs under backup), a key per server and «💻 Все серверы» (every server), or «🗃 Репозитории» (repositories), the menu it opened before.
 - «🔄 Проверить» (check) left the menu under the input field, and «📅 Календарь» took its place beside «📊 Сводка»: the menu stays five rows of two. `/check` and the «🔄 Проверить» button under the bot's answers are as they were.
@@ -71,6 +73,7 @@ The bot speaks Russian, so the quotes of its messages and buttons below stay in 
 
 ### Fixed
 
+- A session whose result is not a word no longer fails the reading of a server's restores for that cycle; seen on a server speaking REST API 1.1.
 - «⏳ Слишком часто» (too often) no longer answers a press that follows another read within five seconds — «🗂 Точки» or «Отчёт PDF» pressed a second after `/job` opened the card, or a colleague's command a moment before. One limit was shared by every read in the group; now only the same read asked again in the same chat within five seconds is held back, as a double tap, and is answered «⏳ Уже запрошено» (already asked).
 - The Repository report's «Разобрать … ТБ бэкапов без задачи» (sort out the backups no job owns) named the three repositories that held the most of them even when some held none, as «BKP01 0,0 ТБ»; it names only those that hold some.
 - While the host's DNS does not answer, the bot reaches Telegram at the address it last resolved. Every send and every button used to fail with `EAI_AGAIN api.telegram.org` for as long as the resolvers were silent, with Telegram itself where it had been.

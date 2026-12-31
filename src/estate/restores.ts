@@ -34,6 +34,22 @@ export const RESTORE_KINDS: ReadonlyMap<string, string> = new Map([
   ['SwitchReplicaToProduction', 'Replica switched to production'],
 ]);
 
+/** The same kinds in the words of the live topics, which are in Russian. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  RestoreVm: 'восстановление ВМ',
+  InstantRecovery: 'Instant Recovery',
+  FirstClassDiskInstantRestore: 'Instant Recovery диска',
+  QuickMigration: 'Quick Migration',
+  FirstClassDiskQuickMigration: 'Quick Migration диска',
+  FileLevelRestore: 'восстановление файлов',
+  LinuxFileLevelRestore: 'восстановление файлов (Linux)',
+  PublishBackupContentViaMount: 'бэкап подключён как диск',
+  NasRestore: 'восстановление файловой шары',
+  CloudDirectorVmRestore: 'восстановление ВМ в Cloud Director',
+  CloudDirectorVAppRestore: 'восстановление vApp в Cloud Director',
+  EntraIdRestore: 'восстановление Entra ID',
+};
+
 /** One restore as the bot tells of it. */
 export interface Restore {
   id: string;
@@ -41,6 +57,10 @@ export interface Restore {
   name: string;
   /** The kind, in words: "Entire VM restore". */
   kind: string;
+  /** The kind as the live topics say it, in Russian where there is a word. */
+  kindWord: string;
+  /** 0-100 while it runs, when Veeam says. */
+  percent?: number;
   /** Epoch ms. */
   startedAt?: number;
   /** Epoch ms, once it has ended. */
@@ -67,6 +87,8 @@ export const restoresOf = (sessions: VeeamSession[]): Restore[] =>
         id: session.id,
         name: unwrapped(session.name ?? '') || session.id,
         kind,
+        kindWord: KIND_WORDS[session.sessionType ?? ''] ?? kind,
+        percent: session.progressPercent ?? undefined,
         startedAt: instantOf(session.creationTime, 'UTC'),
         endedAt: ended,
         result,

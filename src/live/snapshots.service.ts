@@ -10,6 +10,7 @@ import { startWrites } from '../estate/full-schedule';
 import { ProtectionSnapshot, Standings, assessProtection, standingsOf, thresholdsOf } from '../estate/job-standing';
 import { isDisabled, isRunningNow } from '../estate/job-state';
 import { RepositoryCapacity } from '../estate/repository-capacity';
+import { RESTORE_KINDS, restoresOf } from '../estate/restores';
 import { ScheduledRun, todayRuns } from '../estate/schedule-planner';
 import {
   Clock,
@@ -163,6 +164,14 @@ export class LiveSnapshotsService {
         // rereads this message every few minutes: a stable order is what makes
         // "is my job still there" answerable at a glance.
         .sort((a, b) => a.name.localeCompare(b.name)),
+      restores: restoresOf(cycle.working?.sessions ?? [])
+        .map((restore) => ({
+          name: restore.name,
+          type: restore.kindWord,
+          percent: restore.percent,
+          startedAt: restore.startedAt === undefined ? undefined : new Date(restore.startedAt).toISOString(),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       totalJobs: jobs.length,
       next: upcomingRuns(jobs)[0] ?? null,
     };
@@ -223,7 +232,8 @@ export class LiveSnapshotsService {
         : session.jobId !== undefined && known.has(session.jobId),
     );
     const serviceSessions = all
-      .filter((session) => !sessions.includes(session))
+      // A restore is somebody's, not Veeam's own, and ▶️ shows it.
+      .filter((session) => !sessions.includes(session) && !RESTORE_KINDS.has(session.sessionType ?? ''))
       .map((session) => session.name ?? session.sessionType ?? 'без имени');
 
     if (!sessions.length) {

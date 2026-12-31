@@ -52,11 +52,14 @@ export const jobOf = (state: VeeamJobState): Job | undefined =>
  * machine's 0001 for an end, and the Job reads and the Session history passed
  * either on as one, so to an alert or a Job card a session still going could
  * have ended in 1900.
+ *
+ * A result that is not a word is `none`: a server on REST API 1.1 was seen to
+ * answer one that was no string, and it took the whole list of sessions down.
  */
 export const sessionOf = <T extends { result?: { result?: string }; endTime?: string | null }>({ endTime, ...item }: T): T =>
   ({
     ...item,
-    ...(item.result?.result !== undefined ? { result: { ...item.result, result: item.result.result.toLowerCase() } } : {}),
+    ...(item.result?.result !== undefined ? { result: { ...item.result, result: typeof item.result.result === 'string' ? item.result.result.toLowerCase() : 'none' } } : {}),
     // Whether it is a time at all does not depend on the zone it is read in.
     ...(instantOf(endTime, 'UTC') !== undefined ? { endTime } : {}),
   }) as T;

@@ -285,7 +285,8 @@ a start says nothing, so a restart does not announce a day of restores again; a
 restore that began and ended while the bot was down is not said.
 
 The reading is `src/estate/restores.ts`; the alerts `src/monitor/restore-watch.ts`,
-under the kind `restore`, whose topic in `kind` mode is `TELEGRAM_TOPIC_RESTORES`.
+under the kind `restore`, whose topic is `TELEGRAM_TOPIC_RESTORES` (in `single` mode
+a failed one goes to the alerts). One going on is also in ▶️, beside the jobs.
 
 ## Repository report
 

@@ -128,6 +128,18 @@ test('single mode splits alerts, recoveries and everything else', async () => {
   assert.equal(sent[2].message_thread_id, undefined, 'and the rest stays in General');
 });
 
+test('single mode gives restores their topic, and a failed one to the alerts', async () => {
+  const w = world({ TELEGRAM_ROUTING_MODE: 'single' });
+  await w.service.notify({ kind: 'restore', severity: 'info', subject: 'A', title: 'Restore started: A' });
+  await w.service.notify({ kind: 'restore', severity: 'critical', subject: 'A', title: 'Restore failed: A' });
+
+  assert.deepEqual(
+    w.api.of('createForumTopic').map((topic) => topic.name),
+    ['♻️ Restores', '🚨 Alerts'],
+  );
+  assert.deepEqual(w.api.sent().map((message) => message.message_thread_id), [101, 102]);
+});
+
 test('a non-forum chat never gets a thread id', async () => {
   const w = world();
   w.store.mergeChat({ id: Number(CHAT), type: 'group', is_forum: false });

@@ -92,6 +92,11 @@ export class TelegramRoutingService {
       if (event.severity === 'success') {
         return { topic: this.severityTopic(event), reason: 'mode=single recovery' };
       }
+      // A restore that starts or ends well is somebody's work in progress,
+      // looked for by whoever waits on the machine: General buries it.
+      if (event.kind === 'restore' && this.config.kindTopics.restore) {
+        return { topic: topicName(this.config.kindTopics.restore), reason: 'mode=single restore' };
+      }
       return { topic: null, reason: 'mode=single' };
     }
     if (mode === 'severity') {
