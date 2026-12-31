@@ -83,7 +83,7 @@ Veeam can already email a report per job session, and its console shows every se
   Failed to mount restore point.
   ```
 
-  In the default `single` routing a failed restore goes to 🚨 Alerts and the rest to General; in `kind` routing all of them go to «♻️ Restores». More in [Telegram](docs/telegram.md#restores).
+  A failed restore goes to 🚨 Alerts in the default `single` routing, and the rest to «♻️ Restores»; in `kind` routing all of them go there. While it runs, ▶️ Running now shows it with its percent. More in [Telegram](docs/telegram.md#restores).
   </details>
 - 🗄 **Veeam's own configuration backup**, what a lost backup server is rebuilt from: a warning when it failed, went out of date or is not made at all.
 - ⚡ **What held a run back.** A job's card shows the bottleneck Veeam reported (Source, Proxy, Network, Target), the transport mode of every disk (NBD, HotAdd…), the proxies and the repository gateway used, and the machines that took longest.
@@ -100,7 +100,7 @@ Veeam can already email a report per job session, and its console shows every se
 flowchart LR
     V["Veeam Backup & Replication<br/>REST API :9419"] -- "HTTPS, read only<br/>every minute" --> B["Veeam Telegram Monitor<br/>one Docker container"]
     B -- "alerts" --> A["🚨 Alerts · 🟢 Recovered"]
-    B -- "restores: started, finished, failed" --> R["General · ♻️ Restores"]
+    B -- "restores: started, finished, failed" --> R["♻️ Restores"]
     B -- "edited in place" --> L["Live topics<br/>🩺 ▶️ 📅 📈 💾 🛡"]
     G["General<br/>menu and commands"] -- "/job · /points · /repos · /calendar · /vms · /digest" --> B
     B -- "PDF reports" --> G

@@ -14,7 +14,8 @@ With the default `TELEGRAM_ROUTING_MODE=single`:
 | --- | --- |
 | An error or a warning | 🚨 Alerts |
 | A recovery | 🟢 Recovered |
-| An informational event | General |
+| A restore that started, ended well or was canceled | ♻️ Restores |
+| Any other informational event | General |
 
 The other modes: `severity` gives a topic per severity, `kind` a topic per category, `job` a topic per job. The live topics stay separate in every mode. With `TELEGRAM_CREATE_TOPICS=false` the bot uses only the topics it knows and writes everything else to General.
 
@@ -54,7 +55,9 @@ A restore belongs to no job, so the job alerts never see one. The bot reads the 
 
 The kinds: entire VM restore, Instant Recovery (and of a disk), Quick Migration, file-level restore (Windows and Linux), a backup published via mount, a file share restore, a Cloud Director VM or vApp restore, an Entra ID restore, and a replica's failover, planned or permanent failover, failback and their undo and commit.
 
-Where they go: in `single` mode, a failure to 🚨 Alerts and the rest to General; in `kind` mode, to «♻️ Restores» (`TELEGRAM_TOPIC_RESTORES`). A rule in the routes file can send `"kind": "restore"` anywhere.
+Where they go: in `single` mode, a failure to 🚨 Alerts and the rest to «♻️ Restores» (`TELEGRAM_TOPIC_RESTORES`); in `kind` mode, all of them to «♻️ Restores».
+
+While a restore runs, ▶️ Running now shows it above the jobs — its percent as Veeam gives it, when it started and its kind — for the selected server, like the rest of that topic. A rule in the routes file can send `"kind": "restore"` anywhere.
 
 After a restart the bot says nothing of the restores it finds already there: a restore that began and ended while it was down is in Veeam's history, not in the chat.
 

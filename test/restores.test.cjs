@@ -186,3 +186,43 @@ test('a restore whose message reached nobody is said again next cycle', async ()
   await watch.check();
   assert.deepEqual(said, ['Restore started: ops-cab-02-U2K3', 'Restore started: ops-cab-02-U2K3']);
 });
+
+test('▶️ shows the restores going on with their percent, beside the jobs and not counted among them', () => {
+  const { renderRunning } = require('../dist/live/format');
+  const clock = { now: new Date('2026-09-30T05:52:00Z'), timezone: 'Asia/Qyzylorda' };
+  const restores = [
+    { name: 'ops-db-01-Ab3x', type: 'восстановление ВМ', percent: 42, startedAt: '2026-09-30T05:40:00Z' },
+    { name: 'ops-app-02', type: 'Instant Recovery', startedAt: '2026-09-30T05:50:00Z' },
+  ];
+
+  const idle = renderRunning({ jobs: [], restores, totalJobs: 12 }, clock);
+  assert.match(idle, /♻️ <b>Восстановление: 2<\/b>/);
+  assert.match(idle, /<b>ops-db-01-Ab3x<\/b> — 42%\n█+░+ · старт 10:40 · идёт 12 мин · восстановление ВМ/);
+  assert.match(idle, /<b>ops-app-02<\/b>\nстарт 10:50/, 'no percent is said when Veeam gives none');
+  assert.match(idle, /не выполняется ни одно задание/);
+
+  const jobs = Array.from({ length: 200 }, (_, i) => ({ name: `JOB_${i}`, percent: 5 }));
+  const busy = renderRunning({ jobs, restores, totalJobs: 200 }, clock);
+  assert.match(busy, /^♻️ <b>Восстановление: 2<\/b>/);
+  assert.match(busy, /выполняются: 200 заданий/);
+  assert.ok(busy.length <= 4096);
+});
+
+test('a restore Veeam is running reaches ▶️ through a whole cycle', async () => {
+  const going = { ...restoreSession('r1', 'RestoreVm', 'ops-db-01-Ab3x', 5 * MINUTE), progressPercent: 37 };
+  const w = monitorWorld({ TELEGRAM_LIVE: 'true' }, [job('1', 'OPS_Exchange', 'Success')], { '/api/v1/sessions': { data: [going] } });
+  await w.monitor.check();
+  const texts = w.api.calls.map((call) => JSON.stringify(call));
+  assert.ok(
+    texts.some((text) => text.includes('Восстановление: 1') && text.includes('ops-db-01-Ab3x') && text.includes('37%')),
+    'the live topic names it with its percent',
+  );
+  assert.ok(!texts.some((text) => /Служебные сессии Veeam: [^<]*ops-db-01/.test(text)), 'and 📈 does not call it Veeam’s own');
+});
+
+test('a session whose result is not a word does not take the list down', () => {
+  const { sessionOf } = require('../dist/veeam/estate');
+  assert.equal(sessionOf({ result: { result: 3 } }).result.result, 'none');
+  assert.equal(sessionOf({ result: { result: null } }).result.result, 'none');
+  assert.equal(sessionOf({ result: { result: 'FAILED' } }).result.result, 'failed');
+});
