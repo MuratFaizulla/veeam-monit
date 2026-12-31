@@ -8,13 +8,14 @@ import { MachinesReports } from './machines-reports';
 import { PointsReports } from './points-reports';
 import { ReportPrinter } from './report-printer';
 import { RepositoryReports } from './repository-reports';
+import { RestoresReports } from './restores-reports';
 import { ServerEstates } from './server-estates';
 
 /**
  * What the estate establishes, beyond what Veeam says in one answer: for every
  * server, the Evidence scan, the on-demand answers behind a Job card and the
  * Summary, the Job report and the Calendar report; across every server, the
- * Repository report and the VM report.
+ * Repository report, the VM report and the Restore report.
  * Every request they make goes through that server's estate reader in VeeamModule.
  *
  * The answers to the commands are `EstateAnswers`, which the bot's ear asks
@@ -25,7 +26,7 @@ import { ServerEstates } from './server-estates';
  */
 @Module({
   imports: [VeeamModule, TelegramModule],
-  providers: [ServerEstates, ReportPrinter, RepositoryReports, JobReports, PointsReports, CalendarReports, MachinesReports, EstateAnswers],
+  providers: [ServerEstates, ReportPrinter, RepositoryReports, JobReports, PointsReports, CalendarReports, MachinesReports, RestoresReports, EstateAnswers],
   exports: [ServerEstates, RepositoryReports, EstateAnswers],
 })
 export class EstateModule {}

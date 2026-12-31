@@ -493,7 +493,7 @@ test('the 📄 key asks which report, then offers every repository by site, and 
   await keyed(w, '📄 Отчёт');
   const kinds = w.api.sent().at(-1);
   assert.match(kinds.text, /^📄 <b>Какой отчёт\?<\/b>/);
-  assert.deepEqual(labels(kinds.reply_markup), [['💻 ВМ под бэкапом'], ['🗃 Репозитории'], ['⬅️ На главную']]);
+  assert.deepEqual(labels(kinds.reply_markup), [['💻 ВМ под бэкапом'], ['🗃 Репозитории'], ['♻️ Восстановления'], ['⬅️ На главную']]);
   assert.equal(kinds.reply_markup.selective, true);
 
   // Before the first cycle there is nothing to list but the whole report.

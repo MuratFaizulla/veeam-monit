@@ -8,6 +8,7 @@ The bot speaks Russian, so the quotes of its messages and buttons below stay in 
 
 ### Added
 
+- `/restores` and «♻️ Восстановления» under «📄 Отчёт»: the restores of the last 30 days as a PDF, on every server or on one — how each ended, from where to where, how much and how long, Veeam's reason for the failed ones and which of them were not brought back later.
 - The summary — `/digest`, «📊 Сводка» and the daily one — is a rich message (Bot API 10.1): a heading, the figures in a table, and the jobs not well in a table with the day each last ran, the ones with no next run in a block folded away. Where Telegram refuses a rich message, the plain summary is sent as before. `TELEGRAM_RICH_MESSAGES=false` turns it off. See [Commands](docs/commands.md#rich-messages).
 - A pressed button is answered so only whoever pressed it sees the answer (Telegram's ephemeral messages, Bot API 10.2): a job's card, the summary, the status, «⏳ Уже запрошено» (already asked). General no longer fills with one person's cards. Reports, the menu and typed commands are said to everybody as before, and so is an answer Telegram will not take for one person. `TELEGRAM_EPHEMERAL_ANSWERS=false` turns it off. See [Commands](docs/commands.md#answers-for-one).
 - The button that asked for a report — «📄 Отчёт PDF» under a job card, «🗂 Точки» and «🔄 Обновить» under a job's points — is disabled while the report is made and says «⏳ Готовлю…» (preparing), so it cannot be asked for twice (Bot API 10.3's disabled buttons); it comes back once the file is sent or making it failed.

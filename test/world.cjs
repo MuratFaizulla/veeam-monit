@@ -204,6 +204,10 @@ function idleAnswers() {
       text: `⏳ календарь ${query}`,
       later: async () => ({ text: `календарь ${query}`, document: { filename: 'calendar.pdf', content: Buffer.from('%PDF') } }),
     }),
+    restores: (query) => ({
+      text: `⏳ восстановления ${query}`,
+      later: async () => ({ text: `восстановления ${query}`, document: { filename: 'restores.pdf', content: Buffer.from('%PDF') } }),
+    }),
     // As the VM report says it is coming: step by step, in the message it is edited in. One named «сломан» fails.
     machines: (query) => ({
       text: `⏳ ВМ ${query}`,

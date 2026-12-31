@@ -72,6 +72,7 @@ export interface Answers {
   repositories(asked: Asked): Reply;
   calendar(asked: Asked): Reply;
   machines(asked: Asked): Reply;
+  restores(asked: Asked): Reply;
   knownTopics(asked: Asked): Reply;
   clear(asked: Asked): Promise<Reply>;
 }
@@ -209,6 +210,17 @@ const DECLARED = [
       'Без имени — выбранный сервер, с именем — другой: <code>/vms ast01</code>, все сразу — <code>/vms все</code>.',
     ],
     answer: (answers, asked) => answers.machines(asked),
+  },
+  {
+    name: 'restores',
+    argument: '<сервер>',
+    menu: 'Восстановления за 30 дней в PDF: /restores или /restores сервер',
+    help: [
+      'восстановления из бэкапа за 30 дней в PDF: что, когда, откуда и куда, сколько',
+      'длилось и чем закончилось, а если ошибкой — причина и восстановили ли потом.',
+      'Без имени — все серверы, с именем — один: <code>/restores ast01</code>.',
+    ],
+    answer: (answers, asked) => answers.restores(asked),
   },
   {
     name: 'check',

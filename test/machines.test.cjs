@@ -555,7 +555,7 @@ const labels = (markup) => markup.keyboard.map((row) => row.map((key) => key.tex
 test('the 📄 key asks which report; the VM key offers every server and all of them; a key sends a PDF and an Excel', async () => {
   const w = world();
   await typed(w, '📄 Отчёт');
-  assert.deepEqual(labels(w.api.sent().at(-1).reply_markup), [['💻 ВМ под бэкапом'], ['🗃 Репозитории'], ['⬅️ На главную']]);
+  assert.deepEqual(labels(w.api.sent().at(-1).reply_markup), [['💻 ВМ под бэкапом'], ['🗃 Репозитории'], ['♻️ Восстановления'], ['⬅️ На главную']]);
 
   await typed(w, '💻 ВМ под бэкапом');
   const menu = w.api.sent().at(-1);

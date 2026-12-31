@@ -102,7 +102,7 @@ flowchart LR
     B -- "alerts" --> A["🚨 Alerts · 🟢 Recovered"]
     B -- "restores: started, finished, failed" --> R["♻️ Restores"]
     B -- "edited in place" --> L["Live topics<br/>🩺 ▶️ 📅 📈 💾 🛡"]
-    G["General<br/>menu and commands"] -- "/job · /points · /repos · /calendar · /vms · /digest" --> B
+    G["General<br/>menu and commands"] -- "/job · /points · /repos · /calendar · /vms · /restores · /digest" --> B
     B -- "PDF reports" --> G
 ```
 
@@ -215,6 +215,7 @@ Rather not build? Every release is published as an image, `ghcr.io/muratfaizulla
 | `/points <name>` | One job's restore points as a PDF: 🛡's verdict, five weeks a machine to a row, errors, what to do, chains and sizes |
 | `/repos [name]` | Every repository of every server as a PDF, or one: free space, backups no job owns, load hour by hour, what to do and where a new job fits |
 | `/calendar [server]` | One server's month of jobs as a PDF: every night as it went or is planned, every job by the day and by the hour, what runs past 07:00, the machines by vCenter and the proxies. Without a name, the selected server |
+| `/restores [server]` | The restores of the last 30 days as a PDF, on every server or on one: what was restored, when, from where to where, how long it took and how it ended, with Veeam's reason for each that failed and whether it was brought back later. |
 | `/vms [server\|все]` | The VMs a server backs up as a PDF and an Excel: each VM's job, newest point and last result, the VMs two jobs keep, the jobs switched off, and the old chains on the disk with where to delete them. `все` puts every server in one file |
 | `/check` | Poll Veeam now |
 | `/topics` | The forum topics the bot knows |

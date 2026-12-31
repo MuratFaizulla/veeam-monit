@@ -23,8 +23,8 @@ import type { CommandName } from './commands';
  */
 const KEYS = {
   servers: { label: '🖥 Серверы', does: 'выбрать сервер, который показывают живые темы' },
-  // Asks which report first: the VMs a server backs up, or the repositories.
-  repos: { label: '📄 Отчёт', does: 'ВМ под бэкапом по серверам (PDF и Excel) или репозитории (PDF)' },
+  // Asks which report first: the VMs a server backs up, the repositories, or the restores.
+  repos: { label: '📄 Отчёт', does: 'ВМ под бэкапом по серверам (PDF и Excel), репозитории или восстановления (PDF)' },
   digest: { label: '📊 Сводка', does: 'задания выбранного сервера и какие из них не в порядке' },
   // Asks which server first: a calendar is one server's month.
   calendar: { label: '📅 Календарь', does: 'PDF: задания сервера за месяц — календарь, ночь по часам, vCenter и прокси' },
@@ -58,9 +58,10 @@ const HOME = '⬅️ На главную';
 const SELECTED = '✅ ';
 /** The report menu's key for the whole report. */
 export const EVERY_REPOSITORY = '📚 Все репозитории';
-/** The keys of the menu that asks which report: the VMs under backup, or the repositories. */
+/** The keys of the menu that asks which report: the VMs under backup, the repositories, or the restores. */
 export const REPORT_MACHINES = '💻 ВМ под бэкапом';
 export const REPORT_REPOSITORIES = '🗃 Репозитории';
+export const REPORT_RESTORES = '♻️ Восстановления';
 /**
  * Begins the key of one server in the VM menu, and tells it from the server
  * menu's and the calendar menu's key of the same server.
@@ -173,9 +174,9 @@ export const reportMenu = (repositories: Array<{ short: string; site: string }>)
   };
 };
 
-/** Which report: the VMs under backup or the repositories, and the way back. Always selective. */
+/** Which report: the VMs under backup, the repositories or the restores, and the way back. Always selective. */
 export const reportKindsMenu = (): TelegramReplyKeyboard => ({
-  keyboard: keys([[REPORT_MACHINES], [REPORT_REPOSITORIES], [HOME]]),
+  keyboard: keys([[REPORT_MACHINES], [REPORT_REPOSITORIES], [REPORT_RESTORES], [HOME]]),
   is_persistent: true,
   resize_keyboard: true,
   input_field_placeholder: 'Какой отчёт',
@@ -256,7 +257,7 @@ export type Pressed =
   /** A key of the report menu: one repository, or `''` for every one. */
   | { kind: 'repository'; name: string }
   /** A key of the menu that asks which report. */
-  | { kind: 'report'; which: 'machines' | 'repositories' }
+  | { kind: 'report'; which: 'machines' | 'repositories' | 'restores' }
   /** A key of the VM menu: one server's machines, by its name, or `''` for every server. */
   | { kind: 'machines'; name: string }
   /** A key of the job menu: one job, by its name. */
@@ -284,6 +285,7 @@ export const menuPressed = (text: string, servers: Array<{ name: string }>): Pre
   }
   if (said === REPORT_MACHINES) return { kind: 'report', which: 'machines' };
   if (said === REPORT_REPOSITORIES) return { kind: 'report', which: 'repositories' };
+  if (said === REPORT_RESTORES) return { kind: 'report', which: 'restores' };
   if (said === EVERY_SERVER) return { kind: 'machines', name: '' };
   if (said.startsWith(MACHINES)) {
     const name = said.slice(MACHINES.length).trim();
